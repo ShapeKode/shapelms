@@ -29,7 +29,7 @@ class Settings {
 	 * Returns the settings schema.
 	 *
 	 * Each section: id => [ label, description, fields => [ key => [ label, type, default, options?, description? ] ] ].
-	 * Types: text, textarea, number, checkbox, select, color, page, email.
+	 * Types: text, textarea, number, checkbox, select, color, page, email, slug, secret, tax_rates.
 	 *
 	 * @return array<string, array<string, mixed>>
 	 */
@@ -78,9 +78,21 @@ class Settings {
 					),
 					'course_slug'              => array(
 						'label'       => __( 'Course URL slug', 'shapelms' ),
-						'type'        => 'text',
+						'type'        => 'slug',
 						'default'     => 'courses',
 						'description' => __( 'Save permalinks after changing this.', 'shapelms' ),
+					),
+					'category_slug'            => array(
+						'label'       => __( 'Course category URL slug', 'shapelms' ),
+						'type'        => 'slug',
+						'default'     => 'course-category',
+						'description' => __( 'First part of category page URLs, e.g. /course-category/{category}/. Change it if another plugin uses the same slug.', 'shapelms' ),
+					),
+					'tag_slug'                 => array(
+						'label'       => __( 'Course tag URL slug', 'shapelms' ),
+						'type'        => 'slug',
+						'default'     => 'course-tag',
+						'description' => __( 'First part of tag page URLs, e.g. /course-tag/{tag}/. Change it if another plugin uses the same slug.', 'shapelms' ),
 					),
 					'dashboard_page'           => array(
 						'label'   => __( 'Dashboard page', 'shapelms' ),
@@ -171,6 +183,12 @@ class Settings {
 						'type'    => 'checkbox',
 						'default' => true,
 					),
+					'course_retake'               => array(
+						'label'       => __( 'Allow course retake', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => false,
+						'description' => __( 'Students who completed a course can start it over. Their lessons and quizzes reset; earlier quiz attempts stay visible to instructors but no longer count.', 'shapelms' ),
+					),
 					'sequential_learning'         => array(
 						'label'       => __( 'Sequential learning', 'shapelms' ),
 						'type'        => 'checkbox',
@@ -198,6 +216,12 @@ class Settings {
 						'type'        => 'checkbox',
 						'default'     => false,
 						'description' => __( 'When off, instructor courses are submitted as pending for an admin to publish.', 'shapelms' ),
+					),
+					'can_delete'         => array(
+						'label'       => __( 'Instructors can trash their courses', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => true,
+						'description' => __( 'Only the course author can trash a course; co-instructors never can.', 'shapelms' ),
 					),
 				),
 			),
@@ -453,6 +477,31 @@ class Settings {
 					),
 				),
 			),
+			'tax'        => array(
+				'label'       => __( 'Tax', 'shapelms' ),
+				'description' => __( 'Charge tax on Native Checkout orders, by the billing country and state. WooCommerce orders use the WooCommerce tax settings.', 'shapelms' ),
+				'fields'      => array(
+					'enabled'            => array(
+						'label'       => __( 'Charge tax', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => false,
+						'description' => __( 'Students see the tax at checkout once they choose their country.', 'shapelms' ),
+					),
+					'prices_include_tax' => array(
+						'label'       => __( 'Course prices include tax', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => false,
+						'description' => __( 'On: the price you set is what students pay, and the tax is part of it. Off: the tax is added on top of the price.', 'shapelms' ),
+					),
+					'rates'              => array(
+						'label'       => __( 'Tax rates', 'shapelms' ),
+						'type'        => 'tax_rates',
+						'default'     => array(),
+						'countries'   => \ShapeLMS\Services\Countries::all(),
+						'description' => __( 'A state rate is used before its country rate, and a country rate before the rate for all countries. Countries without a rate pay no tax.', 'shapelms' ),
+					),
+				),
+			),
 			'emails'     => array(
 				'label'       => __( 'Emails', 'shapelms' ),
 				'description' => __( 'Sender details and which notifications are sent.', 'shapelms' ),
@@ -636,15 +685,30 @@ class Settings {
 			case 'checkbox':
 				return rest_sanitize_boolean( $value );
 
-			case 'number':
 			case 'page':
+				// Only an existing page that is not in the trash; anything else unsets the field.
+				$page_id = absint( $value );
+				return $page_id && 'page' === get_post_type( $page_id ) && 'trash' !== get_post_status( $page_id ) ? $page_id : 0;
+
+			case 'slug':
+				$slug = sanitize_title( (string) $value );
+				return '' !== $slug ? $slug : $field['default'];
+
+			case 'number':
 				$number = is_numeric( $value ) ? $value + 0 : $field['default'];
+
+				if ( ! is_finite( (float) $number ) ) {
+					$number = $field['default'];
+				}
+
 				if ( isset( $field['min'] ) ) {
 					$number = max( $field['min'], $number );
 				}
+
 				if ( isset( $field['max'] ) ) {
 					$number = min( $field['max'], $number );
 				}
+
 				return $number;
 
 			case 'select':
@@ -657,6 +721,9 @@ class Settings {
 
 			case 'email':
 				return sanitize_email( (string) $value );
+
+			case 'tax_rates':
+				return \ShapeLMS\Services\TaxService::sanitize_rates( $value );
 
 			case 'textarea':
 				return sanitize_textarea_field( (string) $value );

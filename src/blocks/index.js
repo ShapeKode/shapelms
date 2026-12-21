@@ -96,3 +96,32 @@ registerBlockType( 'shapelms/cart', { edit: placeholderEdit( __( 'LMS Cart', 'sh
 registerBlockType( 'shapelms/instructor-registration', { edit: placeholderEdit( __( 'Instructor Registration', 'shapelms' ), __( 'The instructor application form renders here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/login', { edit: placeholderEdit( __( 'LMS Sign In', 'shapelms' ), __( 'The login, lost password and reset password forms render here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/register', { edit: placeholderEdit( __( 'LMS Sign Up', 'shapelms' ), __( 'The student registration form renders here on the front end.', 'shapelms' ) ), save: () => null } );
+
+const coursePageEdit = ( { attributes, setAttributes } ) => (
+	<div { ...useBlockProps() }>
+		<InspectorControls>
+			<PanelBody title={ __( 'Page', 'shapelms' ) }>
+				<SelectControl
+					label={ __( 'Show', 'shapelms' ) }
+					value={ attributes.template }
+					options={ [
+						{ value: 'single-course', label: __( 'Single course', 'shapelms' ) },
+						{ value: 'archive-course', label: __( 'Course archive', 'shapelms' ) },
+					] }
+					onChange={ ( template ) => setAttributes( { template } ) }
+				/>
+			</PanelBody>
+		</InspectorControls>
+		<Placeholder
+			icon="welcome-learn-more"
+			label={ 'archive-course' === attributes.template ? __( 'Course Archive', 'shapelms' ) : __( 'Single Course', 'shapelms' ) }
+			instructions={
+				'archive-course' === attributes.template
+					? __( 'The course list with its filters renders here on course archive, category and tag pages.', 'shapelms' )
+					: __( 'The course hero, sections, reviews and enroll box render here on single course pages.', 'shapelms' )
+			}
+		/>
+	</div>
+);
+
+registerBlockType( 'shapelms/course-page', { edit: coursePageEdit, save: () => null } );

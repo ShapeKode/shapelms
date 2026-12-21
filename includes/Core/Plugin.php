@@ -110,6 +110,8 @@ final class Plugin {
 		if ( is_admin() ) {
 			$this->get( \ShapeLMS\Admin\Menu::class )->register();
 			$this->get( \ShapeLMS\Admin\Assets::class )->register();
+			$this->get( \ShapeLMS\Content\SlugConflicts::class )->register();
+			$this->get( \ShapeLMS\Admin\TemplateOverrides::class )->register();
 		}
 
 		/**
@@ -128,10 +130,15 @@ final class Plugin {
 	public function on_init() {
 		$this->get( \ShapeLMS\Content\PostTypes::class )->register();
 		$this->get( \ShapeLMS\Content\Taxonomies::class )->register();
+		$this->get( \ShapeLMS\Content\SlugRedirects::class )->register();
+		// After every plugin has added its rules on init.
+		add_action( 'wp_loaded', array( \ShapeLMS\Content\PostTypes::class, 'maybe_flush_rewrites' ) );
 		$this->get( \ShapeLMS\Content\Meta::class )->register();
 		$this->get( \ShapeLMS\Frontend\Frontend::class )->register();
+		$this->get( \ShapeLMS\Content\ProtectedFiles::class )->register();
 		$this->get( \ShapeLMS\Frontend\Auth::class )->register();
 		$this->get( \ShapeLMS\Blocks\Blocks::class )->register();
+		( new \ShapeLMS\Frontend\BlockTemplates() )->register();
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'shapelms', \ShapeLMS\Cli\Commands::class );
@@ -154,6 +161,7 @@ final class Plugin {
 			\ShapeLMS\Api\ProgressController::class,
 			\ShapeLMS\Api\StudentsController::class,
 			\ShapeLMS\Api\OrdersController::class,
+			\ShapeLMS\Api\CouponsController::class,
 			\ShapeLMS\Api\ReportsController::class,
 			\ShapeLMS\Api\InstructorsController::class,
 			\ShapeLMS\Api\ReviewsController::class,

@@ -108,17 +108,30 @@ class Pages {
 			return 0;
 		}
 
-		$pages   = get_option( 'shapelms_pages', array() );
-		$pages   = is_array( $pages ) ? $pages : array();
-		$page_id = isset( $pages[ $key ] ) ? (int) $pages[ $key ] : 0;
+		$pages = get_option( 'shapelms_pages', array() );
+		$pages = is_array( $pages ) ? $pages : array();
 
-		if ( $page_id && get_post_status( $page_id ) ) {
-			$page_id = (int) wp_update_post(
-				array(
-					'ID'          => $page_id,
-					'post_status' => 'publish',
-				)
-			);
+		// The page in use (a page picked in Settings wins), else the one ShapeLMS created.
+		$page_id = self::get_id( $key );
+		if ( ! $page_id || 'page' !== get_post_type( $page_id ) ) {
+			$page_id = isset( $pages[ $key ] ) ? (int) $pages[ $key ] : 0;
+			if ( $page_id && 'page' !== get_post_type( $page_id ) ) {
+				$page_id = 0;
+			}
+		}
+
+		if ( $page_id ) {
+			if ( 'trash' === get_post_status( $page_id ) ) {
+				wp_untrash_post( $page_id );
+			}
+			if ( 'publish' !== get_post_status( $page_id ) ) {
+				$page_id = (int) wp_update_post(
+					array(
+						'ID'          => $page_id,
+						'post_status' => 'publish',
+					)
+				);
+			}
 		} else {
 			$page_id = (int) wp_insert_post(
 				array(
@@ -134,9 +147,79 @@ class Pages {
 		if ( $page_id ) {
 			$pages[ $key ] = $page_id;
 			update_option( 'shapelms_pages', $pages );
+
+			// A page picked in Settings that is gone would still win over the restored one: point it at the restored page.
+			// Written directly, not through Settings::save(), whose filters can restore pages themselves.
+			$stored = get_option( Settings::OPTION, array() );
+			if ( is_array( $stored ) && ! empty( $stored['general'][ $key . '_page' ] ) && (int) $stored['general'][ $key . '_page' ] !== $page_id ) {
+				$stored['general'][ $key . '_page' ] = $page_id;
+				update_option( Settings::OPTION, $stored );
+			}
+			Settings::flush();
 		}
 
 		return $page_id;
+	}
+
+	/**
+	 * Whether a page is needed right now (the cart page only when "Buy Now" is off).
+	 *
+	 * @param string $key Page key.
+	 * @return bool
+	 */
+	public static function is_needed( $key ) {
+		return 'cart' !== $key || ! Settings::get( 'commerce', 'buy_now', true );
+	}
+
+	/**
+	 * State of a page: ok, not_set, deleted, trash or not_published.
+	 *
+	 * @param string $key Page key.
+	 * @return string
+	 */
+	public static function state( $key ) {
+		$page_id = self::get_id( $key );
+
+		if ( ! $page_id ) {
+			return 'not_set';
+		}
+
+		$status = get_post_status( $page_id );
+
+		if ( ! $status || 'page' !== get_post_type( $page_id ) ) {
+			return 'deleted';
+		}
+
+		if ( 'trash' === $status ) {
+			return 'trash';
+		}
+
+		return 'publish' === $status ? 'ok' : 'not_published';
+	}
+
+	/**
+	 * Brings back every needed page that is not working: out of the trash, published again, or
+	 * created anew. Pages that work are left alone.
+	 *
+	 * @return string[] Keys of the pages that were restored.
+	 */
+	public static function regenerate() {
+		$restored = array();
+
+		foreach ( array_keys( self::definitions() ) as $key ) {
+			if ( ! self::is_needed( $key ) || 'ok' === self::state( $key ) ) {
+				continue;
+			}
+			if ( self::restore( $key ) ) {
+				$restored[] = $key;
+			}
+		}
+
+		if ( $restored ) {
+			flush_rewrite_rules();
+		}
+
+		return $restored;
 	}
 
 	/**

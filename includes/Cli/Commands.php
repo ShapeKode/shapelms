@@ -65,8 +65,12 @@ class Commands {
 	 * [--ids=<ids>]
 	 * : Comma-separated course ids (default: all).
 	 *
-	 * [--file=<path>]
-	 * : Output file (default: stdout).
+	 * [--file=<name>]
+	 * : File name for the export (default: stdout). Only the base name is used: the file is
+	 * always written as .json inside wp-content/uploads/shapelms-exports/.
+	 *
+	 * [--force]
+	 * : Overwrite an existing export with the same name.
 	 *
 	 * @param array $args       Args.
 	 * @param array $assoc_args Assoc args.
@@ -74,15 +78,66 @@ class Commands {
 	 */
 	public function export( $args, $assoc_args ) {
 		$ids  = ! empty( $assoc_args['ids'] ) ? array_map( 'intval', explode( ',', $assoc_args['ids'] ) ) : array();
-		$json = wp_json_encode( shapelms()->get( ImportExportService::class )->export( $ids ), JSON_PRETTY_PRINT );
+		$json = (string) wp_json_encode( shapelms()->get( ImportExportService::class )->export( $ids ), JSON_PRETTY_PRINT );
 
-		if ( ! empty( $assoc_args['file'] ) ) {
-			file_put_contents( $assoc_args['file'], $json ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-			WP_CLI::success( 'Exported to ' . $assoc_args['file'] );
+		if ( empty( $assoc_args['file'] ) ) {
+			WP_CLI::line( $json );
 			return;
 		}
 
-		WP_CLI::line( $json );
+		$dir = self::export_dir();
+		if ( '' === $dir ) {
+			WP_CLI::error( 'Could not create the export folder.' );
+		}
+
+		// Never trust the given path: keep the base name only and force a .json extension.
+		$name = sanitize_file_name( pathinfo( wp_basename( (string) $assoc_args['file'] ), PATHINFO_FILENAME ) );
+		if ( '' === $name ) {
+			WP_CLI::error( 'Invalid file name.' );
+		}
+
+		$path       = trailingslashit( $dir ) . $name . '.json';
+		$filesystem = shapelms_filesystem();
+
+		if ( ! $filesystem ) {
+			WP_CLI::error( 'The WordPress filesystem is not available.' );
+		}
+
+		if ( $filesystem->exists( $path ) && empty( $assoc_args['force'] ) ) {
+			WP_CLI::error( sprintf( '%s already exists. Use --force to overwrite it.', $path ) );
+		}
+
+		if ( ! $filesystem->put_contents( $path, $json, FS_CHMOD_FILE ) ) {
+			WP_CLI::error( 'Could not write the export file.' );
+		}
+
+		WP_CLI::success( 'Exported to ' . $path );
+	}
+
+	/**
+	 * Protected export folder inside uploads (no directory listing, no direct web access).
+	 *
+	 * @return string Folder path, or empty on failure.
+	 */
+	private static function export_dir() {
+		$uploads = wp_upload_dir( null, false );
+		$dir     = trailingslashit( $uploads['basedir'] ) . 'shapelms-exports';
+
+		if ( ! wp_mkdir_p( $dir ) ) {
+			return '';
+		}
+
+		$filesystem = shapelms_filesystem();
+		if ( $filesystem ) {
+			if ( ! $filesystem->exists( $dir . '/index.php' ) ) {
+				$filesystem->put_contents( $dir . '/index.php', "<?php\n// Silence is golden.\n", FS_CHMOD_FILE );
+			}
+			if ( ! $filesystem->exists( $dir . '/.htaccess' ) ) {
+				$filesystem->put_contents( $dir . '/.htaccess', "Deny from all\n", FS_CHMOD_FILE );
+			}
+		}
+
+		return $dir;
 	}
 
 	/**
@@ -98,13 +153,22 @@ class Commands {
 	 * @return void
 	 */
 	public function import( $args, $assoc_args ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
-		$file = $args[0];
+		$file = realpath( (string) $args[0] );
 
-		if ( ! file_exists( $file ) ) {
+		if ( ! $file || ! is_file( $file ) || ! is_readable( $file ) ) {
 			WP_CLI::error( 'File not found.' );
 		}
 
-		$data   = json_decode( (string) file_get_contents( $file ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		if ( 'json' !== strtolower( pathinfo( $file, PATHINFO_EXTENSION ) ) ) {
+			WP_CLI::error( 'Only .json files can be imported.' );
+		}
+
+		$filesystem = shapelms_filesystem();
+		if ( ! $filesystem ) {
+			WP_CLI::error( 'The WordPress filesystem is not available.' );
+		}
+
+		$data   = json_decode( (string) $filesystem->get_contents( $file ), true );
 		$result = shapelms()->get( ImportExportService::class )->import( is_array( $data ) ? $data : array() );
 
 		if ( is_wp_error( $result ) ) {

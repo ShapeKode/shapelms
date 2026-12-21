@@ -188,8 +188,7 @@ class QuestionsController extends RestController {
 			}
 		}
 
-		$definitions = Meta::definitions()[ PostTypes::QUESTION ];
-		$fields      = array( 'type', 'points', 'options', 'correct', 'explanation', 'settings' );
+		$fields = array( 'type', 'points', 'options', 'correct', 'explanation', 'settings' );
 
 		foreach ( $fields as $field ) {
 			if ( null === $request->get_param( $field ) ) {
@@ -197,17 +196,12 @@ class QuestionsController extends RestController {
 			}
 			$key   = '_shapelms_' . $field;
 			$value = $request->get_param( $field );
-			$def   = $definitions[ $key ];
 
 			if ( 'type' === $field && ! isset( QuestionTypes::all()[ $value ] ) ) {
 				continue;
 			}
 
-			if ( isset( $def['sanitize'] ) ) {
-				$value = call_user_func( $def['sanitize'], $value );
-			} elseif ( 'number' === $def['type'] ) {
-				$value = max( 0, (float) $value );
-			}
+			$value = Meta::sanitize_value( $key, $value, PostTypes::QUESTION );
 
 			update_post_meta( $id, $key, wp_slash( $value ) );
 		}

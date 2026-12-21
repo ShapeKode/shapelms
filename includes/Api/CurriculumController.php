@@ -321,18 +321,7 @@ class CurriculumController extends RestController {
 				if ( ! isset( $definitions[ $key ] ) ) {
 					continue;
 				}
-				$field = $definitions[ $key ];
-				if ( isset( $field['sanitize'] ) ) {
-					$value = call_user_func( $field['sanitize'], $value );
-				} elseif ( 'integer' === $field['type'] ) {
-					$value = absint( $value );
-				} elseif ( 'number' === $field['type'] ) {
-					$value = (float) $value;
-				} elseif ( 'boolean' === $field['type'] ) {
-					$value = rest_sanitize_boolean( $value );
-				} else {
-					$value = sanitize_text_field( (string) $value );
-				}
+				$value = Meta::sanitize_value( $key, $value, $post_type );
 				update_post_meta( $id, $key, wp_slash( $value ) );
 			}
 		}

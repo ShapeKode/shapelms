@@ -28,7 +28,7 @@ class OrderRepository extends Repository {
 	 *
 	 * @var string[]
 	 */
-	protected $columns = array( 'id', 'order_key', 'user_id', 'status', 'currency', 'subtotal', 'discount', 'total', 'refunded_amount', 'gateway', 'transaction_id', 'billing_email', 'billing_name', 'billing', 'ip_address', 'notes', 'created_at', 'paid_at', 'refunded_at', 'trashed_at' );
+	protected $columns = array( 'id', 'order_key', 'user_id', 'status', 'currency', 'subtotal', 'discount', 'coupon_code', 'tax', 'tax_rate', 'tax_inclusive', 'total', 'refunded_amount', 'gateway', 'transaction_id', 'billing_email', 'billing_name', 'billing', 'ip_address', 'notes', 'created_at', 'paid_at', 'refunded_at', 'trashed_at' );
 
 	/**
 	 * Admin list tabs => the order statuses they hold. Trash is separate (trashed_at).
@@ -43,18 +43,12 @@ class OrderRepository extends Repository {
 	);
 
 	/**
-	 * Payment status => SQL condition on the order row (alias o). Mirrors OrderService::payment_status().
+	 * Payment status filters of the admin list. The matching SQL lives in paginate() and
+	 * mirrors OrderService::payment_status().
 	 *
-	 * @var array<string, string>
+	 * @var string[]
 	 */
-	const PAYMENT_SQL = array(
-		'paid'               => "((o.status = 'completed' AND o.refunded_amount <= 0) OR (o.status = 'cancelled' AND o.paid_at IS NOT NULL))",
-		'partially-refunded' => "(o.status = 'completed' AND o.refunded_amount > 0)",
-		'unpaid'             => "(o.status = 'pending' OR (o.status = 'cancelled' AND o.paid_at IS NULL))",
-		'pending'            => "(o.status = 'on-hold')",
-		'failed'             => "(o.status = 'failed')",
-		'refunded'           => "(o.status = 'refunded')",
-	);
+	const PAYMENT_FILTERS = array( 'paid', 'partially-refunded', 'unpaid', 'pending', 'failed', 'refunded' );
 
 	/**
 	 * Sortable columns of the admin list.
@@ -69,26 +63,30 @@ class OrderRepository extends Repository {
 	 * @var array<string, string>
 	 */
 	protected $formats = array(
-		'id'             => '%d',
-		'order_key'      => '%s',
-		'user_id'        => '%d',
-		'status'         => '%s',
-		'currency'       => '%s',
-		'subtotal'       => '%f',
-		'discount'       => '%f',
-		'total'          => '%f',
+		'id'              => '%d',
+		'order_key'       => '%s',
+		'user_id'         => '%d',
+		'status'          => '%s',
+		'currency'        => '%s',
+		'subtotal'        => '%f',
+		'discount'        => '%f',
+		'coupon_code'     => '%s',
+		'tax'             => '%f',
+		'tax_rate'        => '%f',
+		'tax_inclusive'   => '%d',
+		'total'           => '%f',
 		'refunded_amount' => '%f',
-		'gateway'        => '%s',
-		'transaction_id' => '%s',
-		'billing_email'  => '%s',
-		'billing_name'   => '%s',
-		'billing'        => '%s',
-		'ip_address'     => '%s',
-		'notes'          => '%s',
-		'created_at'     => '%s',
-		'paid_at'        => '%s',
-		'refunded_at'    => '%s',
-		'trashed_at'     => '%s',
+		'gateway'         => '%s',
+		'transaction_id'  => '%s',
+		'billing_email'   => '%s',
+		'billing_name'    => '%s',
+		'billing'         => '%s',
+		'ip_address'      => '%s',
+		'notes'           => '%s',
+		'created_at'      => '%s',
+		'paid_at'         => '%s',
+		'refunded_at'     => '%s',
+		'trashed_at'      => '%s',
 	);
 
 	/**
@@ -101,11 +99,8 @@ class OrderRepository extends Repository {
 	public function find_on_hold( $user_id, $course_id ) {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
-		$items = esc_sql( shapelms_table( 'order_items' ) );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names are internal and escaped.
-		$row = $wpdb->get_row( $wpdb->prepare( "SELECT o.* FROM {$table} o INNER JOIN {$items} i ON i.order_id = o.id WHERE o.user_id = %d AND o.status = 'on-hold' AND o.trashed_at IS NULL AND i.course_id = %d ORDER BY o.id DESC LIMIT 1", $user_id, $course_id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom tables.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT o.* FROM %i o INNER JOIN %i i ON i.order_id = o.id WHERE o.user_id = %d AND o.status = 'on-hold' AND o.trashed_at IS NULL AND i.course_id = %d ORDER BY o.id DESC LIMIT 1", $this->table(), shapelms_table( 'order_items' ), (int) $user_id, (int) $course_id ) );
 
 		return $row ? $row : null;
 	}
@@ -139,9 +134,7 @@ class OrderRepository extends Repository {
 	public function items( $order_id ) {
 		global $wpdb;
 
-		$table = esc_sql( shapelms_table( 'order_items' ) );
-
-		return (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE order_id = %d ORDER BY id ASC", (int) $order_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE order_id = %d ORDER BY id ASC', shapelms_table( 'order_items' ), (int) $order_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	}
 
 	/**
@@ -150,10 +143,12 @@ class OrderRepository extends Repository {
 	 * @param int    $order_id  Order id.
 	 * @param int    $course_id Course id.
 	 * @param string $title     Course title at purchase time.
-	 * @param float  $price     Price paid.
+	 * @param float  $price     Price before the coupon.
+	 * @param float  $discount  The line's share of the coupon discount.
+	 * @param float  $tax       Tax on the line.
 	 * @return int Item id.
 	 */
-	public function add_item( $order_id, $course_id, $title, $price ) {
+	public function add_item( $order_id, $course_id, $title, $price, $discount = 0.0, $tax = 0.0 ) {
 		global $wpdb;
 
 		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -163,11 +158,106 @@ class OrderRepository extends Repository {
 				'course_id' => (int) $course_id,
 				'title'     => sanitize_text_field( $title ),
 				'price'     => (float) $price,
+				'discount'  => (float) $discount,
+				'tax'       => (float) $tax,
 			),
-			array( '%d', '%d', '%s', '%f' )
+			array( '%d', '%d', '%s', '%f', '%f', '%f' )
 		);
 
 		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Replaces an order's lines, for an unpaid order that is reused with new totals.
+	 *
+	 * @param int               $order_id Order id.
+	 * @param array<int, array> $items    Lines { course_id, title, price, discount?, tax? }.
+	 * @return void
+	 */
+	public function replace_items( $order_id, array $items ) {
+		global $wpdb;
+
+		$wpdb->delete( shapelms_table( 'order_items' ), array( 'order_id' => (int) $order_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		foreach ( $items as $item ) {
+			$this->add_item( $order_id, $item['course_id'], $item['title'], $item['price'], $item['discount'] ?? 0.0, $item['tax'] ?? 0.0 );
+		}
+	}
+
+	/**
+	 * How many times a coupon is in use: paid and on-hold orders, plus unpaid orders from the
+	 * last hour (a buyer who is paying right now holds a use).
+	 *
+	 * @param string $code             Coupon code.
+	 * @param int    $user_id          Only this buyer's orders; 0 for everyone.
+	 * @param int    $exclude_order_id Order not to count (the one being paid).
+	 * @param int    $buyer_id         The buyer checking out: their own unpaid orders hold no use,
+	 *                                 so trying to pay again is not blocked by the first attempt.
+	 * @return int
+	 */
+	public function coupon_uses( $code, $user_id = 0, $exclude_order_id = 0, $buyer_id = 0 ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live count for limits.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i WHERE coupon_code = %s AND trashed_at IS NULL AND id <> %d AND ( %d = 0 OR user_id = %d ) AND ( status IN ('completed', 'on-hold') OR ( status = 'pending' AND created_at >= %s AND user_id <> %d ) )",
+				$this->table(),
+				(string) $code,
+				(int) $exclude_order_id,
+				(int) $user_id,
+				(int) $user_id,
+				gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ),
+				(int) $buyer_id
+			)
+		);
+	}
+
+	/**
+	 * Paid uses per coupon code, for the admin list.
+	 *
+	 * @param string[] $codes Coupon codes.
+	 * @return array<string, int> code => completed orders.
+	 */
+	public function coupon_use_counts( array $codes ) {
+		global $wpdb;
+
+		$codes = array_values( array_filter( array_map( 'strval', $codes ) ) );
+
+		if ( ! $codes ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, admin list.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT coupon_code, COUNT(*) AS uses FROM %i WHERE status = 'completed' AND trashed_at IS NULL AND coupon_code IN (" . implode( ', ', array_fill( 0, count( $codes ), '%s' ) ) . ') GROUP BY coupon_code',
+				array_merge( array( $this->table() ), $codes )
+			)
+		);
+
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			$out[ (string) $row->coupon_code ] = (int) $row->uses;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Moves an order to a status unless it already has it, in one query. Only one of several
+	 * requests racing to do this (a gateway return and its webhook) gets true.
+	 *
+	 * @param int    $id     Order id.
+	 * @param string $status New status.
+	 * @return bool Whether this call changed the status.
+	 */
+	public function claim_status( $id, $status ) {
+		global $wpdb;
+
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET status = %s WHERE id = %d AND status <> %s', $this->table(), (string) $status, (int) $id, (string) $status ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		return 1 === (int) $changed;
 	}
 
 	/**
@@ -210,40 +300,92 @@ class OrderRepository extends Repository {
 			)
 		);
 
-		$table = esc_sql( $this->table() );
-		$where = array( 'trash' === $args['view'] ? 'o.trashed_at IS NOT NULL' : 'o.trashed_at IS NULL' );
-
-		if ( isset( self::VIEWS[ $args['view'] ] ) ) {
-			$where[] = "o.status IN ('" . implode( "','", array_map( 'esc_sql', self::VIEWS[ $args['view'] ] ) ) . "')";
-		}
-		if ( $args['status'] ) {
-			$where[] = $wpdb->prepare( 'o.status = %s', $args['status'] );
-		}
-		if ( isset( self::PAYMENT_SQL[ $args['payment'] ] ) ) {
-			$where[] = self::PAYMENT_SQL[ $args['payment'] ];
-		}
-		if ( $args['user_id'] ) {
-			$where[] = $wpdb->prepare( 'o.user_id = %d', (int) $args['user_id'] );
-		}
-		if ( $args['search'] ) {
-			$like    = '%' . $wpdb->esc_like( $args['search'] ) . '%';
-			$where[] = $wpdb->prepare( '(o.billing_email LIKE %s OR o.billing_name LIKE %s OR o.order_key LIKE %s OR o.transaction_id LIKE %s)', $like, $like, $like, $like );
-			if ( is_numeric( $args['search'] ) ) {
-				$where[ count( $where ) - 1 ] = '(' . $where[ count( $where ) - 1 ] . $wpdb->prepare( ' OR o.id = %d)', (int) $args['search'] );
-			}
-		}
-
-		$where_sql = implode( ' AND ', $where );
+		$trash     = 'trash' === $args['view'] ? 1 : 0;
+		$view      = isset( self::VIEWS[ $args['view'] ] ) ? 1 : 0;
+		$view_list = $view ? self::VIEWS[ $args['view'] ] : array( '' );
+		$status    = (string) $args['status'];
+		$payment   = in_array( $args['payment'], self::PAYMENT_FILTERS, true ) ? (string) $args['payment'] : '';
+		$user_id   = (int) $args['user_id'];
+		$search    = (string) $args['search'];
+		$like      = '%' . $wpdb->esc_like( $search ) . '%';
+		$by_id     = is_numeric( $search ) ? (int) $search : -1;
+		$orderby   = in_array( $args['orderby'], self::SORTABLE, true ) ? (string) $args['orderby'] : 'id';
 		$per_page  = max( 1, min( 100, (int) $args['per_page'] ) );
 		$offset    = max( 0, ( (int) $args['page'] - 1 ) * $per_page );
 
-		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} o WHERE {$where_sql}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- fragments are individually prepared; table and column names come from fixed whitelists.
-		// Whitelisted column and direction; id breaks ties so paging stays stable.
-		$orderby = in_array( $args['orderby'], self::SORTABLE, true ) ? $args['orderby'] : 'id';
-		$order   = 'ASC' === strtoupper( (string) $args['order'] ) ? 'ASC' : 'DESC';
-		$sort    = 'id' === $orderby ? "o.id {$order}" : "o.{$orderby} {$order}, o.id {$order}";
+		// Every filter is always in the query; a 0 / '' value turns it off ( 0 = 0 and '' = '' are always true ).
+		$values = array_merge(
+			array( $this->table(), $trash, $trash, $view ),
+			$view_list,
+			array( $status, $status, $payment, $payment, $payment, $payment, $payment, $payment, $payment, $user_id, $user_id, $search, $like, $like, $like, $like, $by_id )
+		);
 
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT o.* FROM {$table} o WHERE {$where_sql} ORDER BY {$sort} LIMIT %d OFFSET %d", $per_page, $offset ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- sort column and direction come from whitelists.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$total = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i o
+				WHERE ( ( %d = 1 AND o.trashed_at IS NOT NULL ) OR ( %d = 0 AND o.trashed_at IS NULL ) )
+				AND ( %d = 0 OR o.status IN (' . implode( ', ', array_fill( 0, count( $view_list ), '%s' ) ) . ") )
+				AND ( %s = '' OR o.status = %s )
+				AND ( %s = ''
+					OR ( %s = 'paid' AND ( ( o.status = 'completed' AND o.refunded_amount <= 0 ) OR ( o.status = 'cancelled' AND o.paid_at IS NOT NULL ) ) )
+					OR ( %s = 'partially-refunded' AND o.status = 'completed' AND o.refunded_amount > 0 )
+					OR ( %s = 'unpaid' AND ( o.status = 'pending' OR ( o.status = 'cancelled' AND o.paid_at IS NULL ) ) )
+					OR ( %s = 'pending' AND o.status = 'on-hold' )
+					OR ( %s = 'failed' AND o.status = 'failed' )
+					OR ( %s = 'refunded' AND o.status = 'refunded' ) )
+				AND ( %d = 0 OR o.user_id = %d )
+				AND ( %s = '' OR o.billing_email LIKE %s OR o.billing_name LIKE %s OR o.order_key LIKE %s OR o.transaction_id LIKE %s OR o.id = %d )",
+				$values
+			)
+		);
+
+		// Whitelisted sort column; id breaks ties so paging stays stable.
+		$values = array_merge( $values, array( $orderby, $per_page, $offset ) );
+
+		if ( 'ASC' === strtoupper( (string) $args['order'] ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+			$items = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT o.* FROM %i o
+					WHERE ( ( %d = 1 AND o.trashed_at IS NOT NULL ) OR ( %d = 0 AND o.trashed_at IS NULL ) )
+					AND ( %d = 0 OR o.status IN (' . implode( ', ', array_fill( 0, count( $view_list ), '%s' ) ) . ") )
+					AND ( %s = '' OR o.status = %s )
+					AND ( %s = ''
+						OR ( %s = 'paid' AND ( ( o.status = 'completed' AND o.refunded_amount <= 0 ) OR ( o.status = 'cancelled' AND o.paid_at IS NOT NULL ) ) )
+						OR ( %s = 'partially-refunded' AND o.status = 'completed' AND o.refunded_amount > 0 )
+						OR ( %s = 'unpaid' AND ( o.status = 'pending' OR ( o.status = 'cancelled' AND o.paid_at IS NULL ) ) )
+						OR ( %s = 'pending' AND o.status = 'on-hold' )
+						OR ( %s = 'failed' AND o.status = 'failed' )
+						OR ( %s = 'refunded' AND o.status = 'refunded' ) )
+					AND ( %d = 0 OR o.user_id = %d )
+					AND ( %s = '' OR o.billing_email LIKE %s OR o.billing_name LIKE %s OR o.order_key LIKE %s OR o.transaction_id LIKE %s OR o.id = %d )
+					ORDER BY %i ASC, o.id ASC LIMIT %d OFFSET %d",
+					$values
+				)
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+			$items = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT o.* FROM %i o
+					WHERE ( ( %d = 1 AND o.trashed_at IS NOT NULL ) OR ( %d = 0 AND o.trashed_at IS NULL ) )
+					AND ( %d = 0 OR o.status IN (' . implode( ', ', array_fill( 0, count( $view_list ), '%s' ) ) . ") )
+					AND ( %s = '' OR o.status = %s )
+					AND ( %s = ''
+						OR ( %s = 'paid' AND ( ( o.status = 'completed' AND o.refunded_amount <= 0 ) OR ( o.status = 'cancelled' AND o.paid_at IS NOT NULL ) ) )
+						OR ( %s = 'partially-refunded' AND o.status = 'completed' AND o.refunded_amount > 0 )
+						OR ( %s = 'unpaid' AND ( o.status = 'pending' OR ( o.status = 'cancelled' AND o.paid_at IS NULL ) ) )
+						OR ( %s = 'pending' AND o.status = 'on-hold' )
+						OR ( %s = 'failed' AND o.status = 'failed' )
+						OR ( %s = 'refunded' AND o.status = 'refunded' ) )
+					AND ( %d = 0 OR o.user_id = %d )
+					AND ( %s = '' OR o.billing_email LIKE %s OR o.billing_name LIKE %s OR o.order_key LIKE %s OR o.transaction_id LIKE %s OR o.id = %d )
+					ORDER BY %i DESC, o.id DESC LIMIT %d OFFSET %d",
+					$values
+				)
+			);
+		}
 
 		return array(
 			'items' => (array) $items,
@@ -259,8 +401,7 @@ class OrderRepository extends Repository {
 	public function counts() {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
-		$rows  = $wpdb->get_results( "SELECT status, (trashed_at IS NOT NULL) AS trashed, COUNT(*) AS n FROM {$table} GROUP BY status, trashed" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- internal table, no input.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT status, (trashed_at IS NOT NULL) AS trashed, COUNT(*) AS n FROM %i GROUP BY status, trashed', $this->table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live counts.
 
 		$counts = array_fill_keys( array_merge( array( 'all' ), array_keys( self::VIEWS ), array( 'trash' ) ), 0 );
 
@@ -316,17 +457,27 @@ class OrderRepository extends Repository {
 			return 0;
 		}
 
-		$table        = esc_sql( $this->table() );
-		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-		$set          = $trashed ? $wpdb->prepare( 'trashed_at = %s', shapelms_now() ) : 'trashed_at = NULL';
-		$only         = $trashed ? 'trashed_at IS NULL' : 'trashed_at IS NOT NULL';
+		if ( $trashed ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
+			return (int) $wpdb->query(
+				$wpdb->prepare(
+					'UPDATE %i SET trashed_at = %s WHERE trashed_at IS NULL AND id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+					array_merge( array( $this->table(), shapelms_now() ), $ids )
+				)
+			);
+		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- fragments are prepared; table name is internal.
-		return (int) $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET {$set} WHERE {$only} AND id IN ({$placeholders})", ...$ids ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
+		return (int) $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET trashed_at = NULL WHERE trashed_at IS NOT NULL AND id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				array_merge( array( $this->table() ), $ids )
+			)
+		);
 	}
 
 	/**
-	 * Revenue per course for completed orders.
+	 * Net revenue per course for completed orders (after coupon discounts and partial refunds).
 	 *
 	 * @param int[] $course_ids Course ids.
 	 * @return array<int, array{revenue: float, sales: int}> course_id => totals.
@@ -340,14 +491,16 @@ class OrderRepository extends Repository {
 			return array();
 		}
 
-		$placeholders = implode( ', ', array_fill( 0, count( $course_ids ), '%d' ) );
-		$orders       = esc_sql( $this->table() );
-		$items        = esc_sql( shapelms_table( 'order_items' ) );
+		$course_ids = array_values( $course_ids );
 
-		$rows = $wpdb->get_results( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fragments are individually prepared; table and column names come from fixed whitelists.
+		// What the order kept without tax (total - tax, less the share refunded) is split over its
+		// lines by their price after their coupon share. Tax goes to the state, not the instructor;
+		// a discount an add-on set on the whole order is spread by price, as before.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom tables, live report.
+		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT i.course_id, COALESCE(SUM(i.price),0) AS revenue, COUNT(*) AS sales FROM {$items} i INNER JOIN {$orders} o ON o.id = i.order_id WHERE o.status = 'completed' AND o.trashed_at IS NULL AND i.course_id IN ({$placeholders}) GROUP BY i.course_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-				...$course_ids
+				"SELECT i.course_id, COALESCE(ROUND(SUM(( i.price - i.discount ) / NULLIF(b.base, 0) * ( o.total - o.tax ) * ( 1 - COALESCE(o.refunded_amount / NULLIF(o.total, 0), 0) )), 2),0) AS revenue, COUNT(*) AS sales FROM %i i INNER JOIN %i o ON o.id = i.order_id INNER JOIN ( SELECT order_id, SUM(price - discount) AS base FROM %i GROUP BY order_id ) b ON b.order_id = i.order_id WHERE o.status = 'completed' AND o.trashed_at IS NULL AND i.course_id IN (" . implode( ', ', array_fill( 0, count( $course_ids ), '%d' ) ) . ') GROUP BY i.course_id',
+				array_merge( array( shapelms_table( 'order_items' ), $this->table(), shapelms_table( 'order_items' ) ), $course_ids )
 			)
 		);
 
@@ -372,17 +525,24 @@ class OrderRepository extends Repository {
 	public function revenue( $from = '', $to = '' ) {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
+		// An empty date turns that bound off ( 0 = 0 is always true ). The compared value is always a
+		// valid date, because strict SQL modes reject comparing a DATETIME column with ''.
+		$use_from = '' === (string) $from ? 0 : 1;
+		$use_to   = '' === (string) $to ? 0 : 1;
+		$from     = $use_from ? (string) $from : '1000-01-01 00:00:00';
+		$to       = $use_to ? (string) $to : '9999-12-31 23:59:59';
+
 		// Partial refunds are taken off; trashed orders are left out.
-		$sql = "SELECT COALESCE(SUM(total - refunded_amount),0) FROM {$table} WHERE status = 'completed' AND trashed_at IS NULL";
-
-		if ( $from ) {
-			$sql .= $wpdb->prepare( ' AND paid_at >= %s', $from );
-		}
-		if ( $to ) {
-			$sql .= $wpdb->prepare( ' AND paid_at <= %s', $to );
-		}
-
-		return (float) $wpdb->get_var( $sql ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are individually prepared; table and column names come from fixed whitelists.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live report.
+		return (float) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE(SUM(total - refunded_amount),0) FROM %i WHERE status = 'completed' AND trashed_at IS NULL AND ( %d = 0 OR paid_at >= %s ) AND ( %d = 0 OR paid_at <= %s )",
+				$this->table(),
+				$use_from,
+				$from,
+				$use_to,
+				$to
+			)
+		);
 	}
 }

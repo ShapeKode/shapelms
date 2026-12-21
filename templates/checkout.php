@@ -3,6 +3,7 @@
  * Checkout page (rendered by the shapelms/checkout block).
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -20,8 +21,7 @@ if ( ! $shapelms_registry->is_active( 'checkout' ) || ! Checkout::is_active_engi
 
 $shapelms_checkout = $shapelms_registry->get( 'checkout' );
 
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only.
-if ( isset( $_GET['order'] ) ) {
+if ( shapelms_has_query_arg( 'order' ) ) {
 	$shapelms_viewed = Checkout::viewed_order();
 
 	if ( ! $shapelms_viewed ) {
@@ -51,7 +51,27 @@ foreach ( $shapelms_courses as $shapelms_course ) {
 	}
 }
 
-$shapelms_data_attributes = \ShapeLMS\Frontend\Frontend::data_attributes(
+// Tax for the saved billing country, so the first total shown is the one to pay.
+$shapelms_saved = is_user_logged_in() ? Checkout::billing_defaults( get_current_user_id() ) : array();
+$shapelms_lines = array();
+
+if ( $shapelms_ids && is_user_logged_in() ) {
+	$shapelms_quote = shapelms()->get( \ShapeLMS\Services\OrderService::class )->quote(
+		get_current_user_id(),
+		$shapelms_ids,
+		array(
+			'country' => $shapelms_saved['country'] ?? '',
+			'state'   => $shapelms_saved['state'] ?? '',
+		)
+	);
+
+	if ( ! is_wp_error( $shapelms_quote ) ) {
+		$shapelms_total = (float) $shapelms_quote['total'];
+		$shapelms_lines = \ShapeLMS\Services\OrderService::summary_lines( (object) $shapelms_quote );
+	}
+}
+
+$shapelms_data_values = \ShapeLMS\Frontend\Frontend::data_values(
 	array_merge(
 		$shapelms_checkout->client_data(),
 		array(
@@ -63,7 +83,7 @@ $shapelms_data_attributes = \ShapeLMS\Frontend\Frontend::data_attributes(
 	)
 );
 ?>
-<div class="shapelms-checkout" id="shapelms-checkout" <?php echo $shapelms_data_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method. ?>>
+<div class="shapelms-checkout" id="shapelms-checkout" <?php \ShapeLMS\Frontend\Frontend::print_data_attributes( $shapelms_data_values ); ?>>
 	<div class="shapelms-checkout__main">
 		<h1><?php esc_html_e( 'Checkout', 'shapelms' ); ?></h1>
 
@@ -86,11 +106,19 @@ $shapelms_data_attributes = \ShapeLMS\Frontend\Frontend::data_attributes(
 			<form class="shapelms-billing" data-shapelms-billing>
 				<h2><?php esc_html_e( 'Billing details', 'shapelms' ); ?></h2>
 				<div class="shapelms-billing__fields">
-					<?php $shapelms_saved = Checkout::billing_defaults( get_current_user_id() ); ?>
 					<?php foreach ( Checkout::billing_fields() as $shapelms_key => $shapelms_label ) : ?>
 						<div class="shapelms-field">
 							<label for="<?php echo esc_attr( 'shapelms-billing-' . $shapelms_key ); ?>"><?php echo esc_html( $shapelms_label ); ?></label>
-							<input class="shapelms-input" required id="<?php echo esc_attr( 'shapelms-billing-' . $shapelms_key ); ?>" name="<?php echo esc_attr( $shapelms_key ); ?>" type="<?php echo 'email' === $shapelms_key ? 'email' : 'text'; ?>" value="<?php echo esc_attr( (string) ( $shapelms_saved[ $shapelms_key ] ?? '' ) ); ?>">
+							<?php if ( 'country' === $shapelms_key ) : ?>
+								<select class="shapelms-input" required id="shapelms-billing-country" name="country">
+									<option value=""><?php esc_html_e( 'Choose a country', 'shapelms' ); ?></option>
+									<?php foreach ( \ShapeLMS\Services\Countries::all() as $shapelms_code => $shapelms_country ) : ?>
+										<option value="<?php echo esc_attr( $shapelms_code ); ?>" <?php selected( $shapelms_saved['country'] ?? '', $shapelms_code ); ?>><?php echo esc_html( $shapelms_country ); ?></option>
+									<?php endforeach; ?>
+								</select>
+							<?php else : ?>
+								<input class="shapelms-input" required id="<?php echo esc_attr( 'shapelms-billing-' . $shapelms_key ); ?>" name="<?php echo esc_attr( $shapelms_key ); ?>" type="<?php echo 'email' === $shapelms_key ? 'email' : 'text'; ?>" value="<?php echo esc_attr( (string) ( $shapelms_saved[ $shapelms_key ] ?? '' ) ); ?>">
+							<?php endif; ?>
 						</div>
 					<?php endforeach; ?>
 				</div>
@@ -99,10 +127,19 @@ $shapelms_data_attributes = \ShapeLMS\Frontend\Frontend::data_attributes(
 						<input type="checkbox" name="terms" required>
 						<span>
 							<?php
-							printf(
-								/* translators: %s: link to the terms page */
-								esc_html__( 'I have read and accept the %s.', 'shapelms' ),
-								'<a href="' . esc_url( (string) get_permalink( Checkout::terms_page() ) ) . '" target="_blank" rel="noopener">' . esc_html( get_the_title( Checkout::terms_page() ) ) . '</a>'
+							echo wp_kses(
+								sprintf(
+									/* translators: %s: link to the terms page */
+									esc_html__( 'I have read and accept the %s.', 'shapelms' ),
+									'<a href="' . esc_url( (string) get_permalink( Checkout::terms_page() ) ) . '" target="_blank" rel="noopener">' . esc_html( get_the_title( Checkout::terms_page() ) ) . '</a>'
+								),
+								array(
+									'a' => array(
+										'href'   => true,
+										'target' => true,
+										'rel'    => true,
+									),
+								)
 							);
 							?>
 						</span>
@@ -160,9 +197,26 @@ $shapelms_data_attributes = \ShapeLMS\Frontend\Frontend::data_attributes(
 					</strong>
 				</div>
 			<?php endforeach; ?>
+			<?php if ( $shapelms_ids && is_user_logged_in() && $shapelms_gateways ) : ?>
+				<form class="shapelms-coupon" data-shapelms-coupon>
+					<label class="screen-reader-text" for="shapelms-coupon-code"><?php esc_html_e( 'Coupon code', 'shapelms' ); ?></label>
+					<input class="shapelms-input" id="shapelms-coupon-code" name="coupon" type="text" autocomplete="off" placeholder="<?php esc_attr_e( 'Coupon code', 'shapelms' ); ?>">
+					<button type="submit" class="shapelms-btn shapelms-btn--secondary"><?php esc_html_e( 'Apply', 'shapelms' ); ?></button>
+				</form>
+				<p class="shapelms-coupon__applied" data-shapelms-coupon-applied hidden>
+					<span data-shapelms-coupon-label></span>
+					<button type="button" class="shapelms-link-button" data-shapelms-coupon-remove><?php esc_html_e( 'Remove', 'shapelms' ); ?></button>
+				</p>
+				<p class="shapelms-coupon__message" data-shapelms-coupon-message aria-live="polite"></p>
+			<?php endif; ?>
+			<div class="shapelms-checkout__lines" data-shapelms-lines>
+				<?php foreach ( $shapelms_lines as $shapelms_line ) : ?>
+					<div class="shapelms-checkout__item"><span><?php echo esc_html( $shapelms_line['label'] ); ?></span><span><?php echo esc_html( $shapelms_line['amount'] ); ?></span></div>
+				<?php endforeach; ?>
+			</div>
 			<div class="shapelms-checkout__total">
 				<span><?php esc_html_e( 'Total', 'shapelms' ); ?></span>
-				<span><?php echo esc_html( shapelms_format_price( $shapelms_total ) ); ?></span>
+				<span data-shapelms-total><?php echo esc_html( shapelms_format_price( $shapelms_total ) ); ?></span>
 			</div>
 		</aside>
 	<?php endif; ?>

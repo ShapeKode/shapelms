@@ -327,7 +327,7 @@ class StripeGateway implements GatewayInterface {
 
 				// A partial refund keeps access; pass the running total (amount_refunded is cumulative, in minor units).
 				if ( $order && ! $fully_refunded ) {
-					$minor            = (int) ( $object['amount_refunded'] ?? 0 );
+					$minor              = (int) ( $object['amount_refunded'] ?? 0 );
 					$result['amount']   = in_array( strtoupper( (string) $order->currency ), $this->zero_decimal(), true ) ? (float) $minor : $minor / 100;
 					$result['order_id'] = $result['amount'] > 0 ? (int) $order->id : 0;
 				}

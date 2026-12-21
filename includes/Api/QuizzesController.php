@@ -88,7 +88,10 @@ class QuizzesController extends RestController {
 				'args'                => array(
 					'id'          => $this->id_arg(),
 					'question_id' => $this->id_arg(),
-					'answer'      => array( 'required' => true ),
+					'answer'      => array(
+						'required'          => true,
+						'sanitize_callback' => 'shapelms_rest_sanitize_plain_deep',
+					),
 				),
 			)
 		);
@@ -102,8 +105,10 @@ class QuizzesController extends RestController {
 				'args'                => array(
 					'id'      => $this->id_arg(),
 					'answers' => array(
-						'type'    => 'object',
-						'default' => array(),
+						'type'              => 'object',
+						'default'           => array(),
+						'validate_callback' => 'rest_validate_request_arg',
+						'sanitize_callback' => 'shapelms_rest_sanitize_plain_deep',
 					),
 				),
 			)

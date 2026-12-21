@@ -60,6 +60,7 @@ class Module extends AbstractModule {
 		add_filter( 'comments_clauses', array( $this, 'hide_from_comment_queries' ), 10, 2 );
 		add_filter( 'comment_feed_where', array( $this, 'hide_from_feeds' ) );
 		add_filter( 'wp_count_comments', array( $this, 'count_comments' ), 10, 2 );
+		add_action( 'transition_comment_status', array( $this, 'on_status_change' ), 10, 3 );
 	}
 
 	/**
@@ -122,5 +123,22 @@ class Module extends AbstractModule {
 	 */
 	public function count_comments( $counts, $post_id ) {
 		return $counts;
+	}
+
+	/**
+	 * Keeps the course rating in step when a review is approved, unapproved, spammed, trashed,
+	 * restored or deleted (in wp-admin or through the REST API).
+	 *
+	 * @param string      $new_status New status.
+	 * @param string      $old_status Old status.
+	 * @param \WP_Comment $comment    Comment.
+	 * @return void
+	 */
+	public function on_status_change( $new_status, $old_status, $comment ) {
+		if ( $new_status === $old_status || ! $comment instanceof \WP_Comment || ReviewService::TYPE !== $comment->comment_type ) {
+			return;
+		}
+
+		ReviewService::recalculate( (int) $comment->comment_post_ID );
 	}
 }

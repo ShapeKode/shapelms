@@ -1,0 +1,576 @@
+<?php
+/**
+ * Template sections for the single course, course archive, learning and sign in / sign up pages.
+ *
+ * Each section is a template part hooked to an action, so a theme or plugin can move,
+ * remove or add one without copying the whole page template:
+ *
+ *     remove_action( 'shapelms_single_course_content', 'shapelms_single_course_audience', 50 );
+ *     add_action( 'shapelms_single_course_content', 'my_course_banner', 15 );
+ *
+ * @package ShapeLMS
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/*
+ * Single course: hero (inside the page header).
+ */
+add_action( 'shapelms_single_course_hero', 'shapelms_single_course_categories', 5, 2 );
+add_action( 'shapelms_single_course_hero', 'shapelms_single_course_title', 10, 2 );
+add_action( 'shapelms_single_course_hero', 'shapelms_single_course_excerpt', 15, 2 );
+add_action( 'shapelms_single_course_hero', 'shapelms_single_course_facts', 20, 2 );
+add_action( 'shapelms_single_course_hero', 'shapelms_single_course_instructor_chips', 25, 2 );
+
+/*
+ * Single course: main column. Reviews, Q&A and announcements follow on shapelms_single_course_after.
+ */
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_outcomes', 10, 2 );
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_curriculum', 20, 2 );
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_requirements', 30, 2 );
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_description', 40, 2 );
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_audience', 50, 2 );
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_instructors', 60, 2 );
+
+/*
+ * Single course: sidebar.
+ */
+add_action( 'shapelms_single_course_sidebar', 'shapelms_single_course_enroll_box', 10, 2 );
+
+/*
+ * Course archive (also course category and tag pages).
+ */
+add_action( 'shapelms_archive_header', 'shapelms_archive_title', 10 );
+add_action( 'shapelms_archive_header', 'shapelms_archive_description', 20 );
+add_action( 'shapelms_archive_before_layout', 'shapelms_archive_top_filters', 10 );
+add_action( 'shapelms_archive_sidebar', 'shapelms_archive_sidebar_filters', 10 );
+add_action( 'shapelms_archive_content', 'shapelms_archive_toolbar', 10 );
+add_action( 'shapelms_archive_content', 'shapelms_archive_courses', 20 );
+add_action( 'shapelms_archive_content', 'shapelms_archive_pagination', 30 );
+
+/*
+ * Learn page (lesson, quiz or add-on item). Hooks get the context from shapelms_learn_context().
+ */
+add_action( 'shapelms_learn_bar', 'shapelms_learn_sidebar_toggle', 10 );
+add_action( 'shapelms_learn_bar', 'shapelms_learn_course_link', 20 );
+add_action( 'shapelms_learn_bar', 'shapelms_learn_progress', 30 );
+add_action( 'shapelms_learn_bar', 'shapelms_learn_exit_link', 40 );
+add_action( 'shapelms_learn_sidebar', 'shapelms_learn_curriculum', 10 );
+add_action( 'shapelms_learn_content', 'shapelms_learn_locked_notice', 5 );
+add_action( 'shapelms_learn_content', 'shapelms_learn_title', 10 );
+add_action( 'shapelms_learn_content', 'shapelms_learn_item', 20 );
+add_action( 'shapelms_learn_footer', 'shapelms_learn_previous', 10 );
+add_action( 'shapelms_learn_footer', 'shapelms_learn_complete', 20 );
+add_action( 'shapelms_learn_footer', 'shapelms_learn_next', 30 );
+
+/*
+ * Sign in / Sign up page (auth-page.php). Hooks get the view: login|register.
+ */
+add_action( 'shapelms_auth_page_header', 'shapelms_auth_page_logo', 10 );
+add_action( 'shapelms_auth_page_content', 'shapelms_auth_page_form', 10 );
+add_action( 'shapelms_auth_page_footer', 'shapelms_auth_page_back_link', 10 );
+
+/**
+ * Loads one single course section.
+ *
+ * @param string $section   File name under templates/single-course/, without ".php".
+ * @param int    $course_id Course id.
+ * @param array  $course    Course data from CourseService::to_array().
+ * @return void
+ */
+function shapelms_single_course_section( $section, $course_id, $course ) {
+	shapelms_get_template(
+		'single-course/' . $section . '.php',
+		array(
+			'course_id' => (int) $course_id,
+			'course'    => (array) $course,
+		)
+	);
+}
+
+/**
+ * Category links above the title.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_categories( $course_id, $course ) {
+	shapelms_single_course_section( 'categories', $course_id, $course );
+}
+
+/**
+ * Course title.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_title( $course_id, $course ) {
+	shapelms_single_course_section( 'title', $course_id, $course );
+}
+
+/**
+ * Short description under the title.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_excerpt( $course_id, $course ) {
+	shapelms_single_course_section( 'excerpt', $course_id, $course );
+}
+
+/**
+ * Rating, students, lessons, duration, level and last update.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_facts( $course_id, $course ) {
+	shapelms_single_course_section( 'facts', $course_id, $course );
+}
+
+/**
+ * Instructor avatars in the hero.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_instructor_chips( $course_id, $course ) {
+	shapelms_single_course_section( 'instructor-chips', $course_id, $course );
+}
+
+/**
+ * "What you'll learn" box.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_outcomes( $course_id, $course ) {
+	shapelms_single_course_section( 'outcomes', $course_id, $course );
+}
+
+/**
+ * Course content (curriculum) box.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_curriculum( $course_id, $course ) {
+	shapelms_single_course_section( 'curriculum', $course_id, $course );
+}
+
+/**
+ * Requirements and prerequisite courses.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_requirements( $course_id, $course ) {
+	shapelms_single_course_section( 'requirements', $course_id, $course );
+}
+
+/**
+ * Course description (post content).
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_description( $course_id, $course ) {
+	shapelms_single_course_section( 'description', $course_id, $course );
+}
+
+/**
+ * "Who this course is for" box.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_audience( $course_id, $course ) {
+	shapelms_single_course_section( 'audience', $course_id, $course );
+}
+
+/**
+ * Instructor bios.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_instructors( $course_id, $course ) {
+	shapelms_single_course_section( 'instructors', $course_id, $course );
+}
+
+/**
+ * Enroll / buy box in the sidebar.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_enroll_box( $course_id, $course ) {
+	shapelms_get_template( 'parts/enroll-box.php', array( 'course' => (array) $course ) );
+}
+
+/**
+ * Data the archive sections share: layout, columns, result counts and active filters.
+ *
+ * @return array{layout: string, columns: int, found: int, from: int, to: int, active: array<string, string>}
+ */
+function shapelms_archive_context() {
+	global $wp_query;
+
+	$layout  = 'top' === shapelms_get_setting( 'general', 'archive_layout', 'sidebar' ) ? 'top' : 'sidebar';
+	$columns = (int) shapelms_get_setting( 'general', 'archive_columns', 3 );
+	$found   = (int) $wp_query->found_posts;
+	$per     = max( 1, (int) $wp_query->get( 'posts_per_page' ) );
+	$paged   = max( 1, (int) $wp_query->get( 'paged' ) );
+
+	$context = array(
+		'layout'  => $layout,
+		'columns' => in_array( $columns, array( 2, 3, 4 ), true ) ? $columns : 3,
+		'found'   => $found,
+		'from'    => $found ? ( $paged - 1 ) * $per + 1 : 0,
+		'to'      => min( $found, $paged * $per ),
+		'active'  => \ShapeLMS\Frontend\Frontend::active_filters(),
+	);
+
+	/**
+	 * Filters the data passed to every course archive section.
+	 *
+	 * @param array $context Archive context.
+	 */
+	return (array) apply_filters( 'shapelms_archive_context', $context );
+}
+
+/**
+ * Loads one archive section.
+ *
+ * @param string $section File name under templates/archive/, without ".php".
+ * @param array  $context Archive context.
+ * @return void
+ */
+function shapelms_archive_section( $section, $context ) {
+	shapelms_get_template( 'archive/' . $section . '.php', array( 'context' => (array) $context ) );
+}
+
+/**
+ * Archive or term title.
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_title( $context ) {
+	shapelms_archive_section( 'title', $context );
+}
+
+/**
+ * Term description, or the catalogue intro.
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_description( $context ) {
+	shapelms_archive_section( 'description', $context );
+}
+
+/**
+ * Filter bar above the results (layout "top").
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_top_filters( $context ) {
+	if ( isset( $context['layout'] ) && 'top' === $context['layout'] ) {
+		shapelms_get_template( 'parts/filters.php', array( 'layout' => 'top' ) );
+	}
+}
+
+/**
+ * Filter sidebar (layout "sidebar").
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_sidebar_filters( $context ) {
+	if ( isset( $context['layout'] ) && 'sidebar' === $context['layout'] ) {
+		shapelms_get_template( 'parts/filters.php', array( 'layout' => 'sidebar' ) );
+	}
+}
+
+/**
+ * Result count, clear link, filter toggle and sort.
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_toolbar( $context ) {
+	shapelms_archive_section( 'toolbar', $context );
+}
+
+/**
+ * Course grid, or the empty state when nothing matches.
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_courses( $context ) {
+	global $wp_query;
+
+	shapelms_archive_section( ! empty( $wp_query->posts ) ? 'courses' : 'no-courses', $context );
+}
+
+/**
+ * Page links under the grid.
+ *
+ * @param array $context Archive context.
+ * @return void
+ */
+function shapelms_archive_pagination( $context ) {
+	global $wp_query;
+
+	if ( ! empty( $wp_query->posts ) ) {
+		shapelms_archive_section( 'pagination', $context );
+	}
+}
+
+/**
+ * Data for the learning page sections: the current item, its course and the viewer's progress.
+ *
+ * Call it inside the loop (learn.php calls the_post() first).
+ *
+ * @return array{
+ *     item_id: int, item_type: string, is_quiz: bool, is_lesson: bool, course_id: int,
+ *     tree: array, neighbors: array, user_id: int, enrolled: bool, reader: bool,
+ *     summary: array|null, statuses: array, done: bool, locked: int[], lock_messages: array,
+ *     next_locked: bool, autoplay: bool, was_locked: bool
+ * }
+ */
+function shapelms_learn_context() {
+	$item_id   = (int) get_the_ID();
+	$item_type = \ShapeLMS\Content\Curriculum::type_of( (string) get_post_type() );
+	$item_type = $item_type ? $item_type : 'lesson';
+	$course_id = \ShapeLMS\Content\Curriculum::course_id_for( $item_id );
+	$neighbors = \ShapeLMS\Content\Curriculum::neighbors( $course_id, $item_id );
+	$user_id   = get_current_user_id();
+	$enrolment = shapelms()->get( \ShapeLMS\Services\EnrollmentService::class );
+	$enrolled  = $user_id && $enrolment->is_enrolled( $user_id, $course_id );
+	$reader    = \ShapeLMS\Services\CourseService::is_public( $course_id ) && ! ( $user_id && $enrolment->can_access( $user_id, $course_id ) );
+	$summary   = $user_id && ! $reader ? shapelms()->get( \ShapeLMS\Services\ProgressService::class )->summary( $user_id, $course_id ) : null;
+	$statuses  = $summary ? $summary['statuses'] : array();
+	$locked    = $summary ? $summary['locked'] : array();
+
+	$context = array(
+		'item_id'       => $item_id,
+		'item_type'     => $item_type,
+		'is_quiz'       => 'quiz' === $item_type,
+		'is_lesson'     => 'lesson' === $item_type,
+		'course_id'     => $course_id,
+		'tree'          => \ShapeLMS\Content\Curriculum::tree( $course_id ),
+		'neighbors'     => $neighbors,
+		'user_id'       => $user_id,
+		'enrolled'      => (bool) $enrolled,
+		'reader'        => $reader,
+		'summary'       => $summary,
+		'statuses'      => $statuses,
+		'done'          => isset( $statuses[ $item_id ] ) && 'completed' === $statuses[ $item_id ],
+		'locked'        => $locked,
+		'lock_messages' => $summary ? $summary['lock_messages'] : array(),
+		'next_locked'   => $neighbors['next'] && in_array( (int) $neighbors['next'], $locked, true ),
+		'autoplay'      => (bool) shapelms_get_setting( 'course', 'autoplay_next', true ),
+		'was_locked'    => shapelms_has_query_arg( 'shapelms_locked' ),
+	);
+
+	/**
+	 * Filters the learning page context passed to every section.
+	 *
+	 * @param array $context Context.
+	 */
+	return (array) apply_filters( 'shapelms_learn_context', $context );
+}
+
+/**
+ * Loads one learning page section.
+ *
+ * @param string $section File name under templates/learn/, without ".php".
+ * @param array  $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_section( $section, $context ) {
+	shapelms_get_template( 'learn/' . $section . '.php', array( 'context' => $context ) );
+}
+
+/**
+ * Button that shows and hides the sidebar.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_sidebar_toggle( $context ) {
+	shapelms_learn_section( 'sidebar-toggle', $context );
+}
+
+/**
+ * Link back to the course.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_course_link( $context ) {
+	shapelms_learn_section( 'course-link', $context );
+}
+
+/**
+ * Progress bar, for signed-in learners.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_progress( $context ) {
+	if ( ! empty( $context['summary'] ) ) {
+		shapelms_learn_section( 'progress', $context );
+	}
+}
+
+/**
+ * Link to the dashboard.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_exit_link( $context ) {
+	shapelms_learn_section( 'exit-link', $context );
+}
+
+/**
+ * Course content list.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_curriculum( $context ) {
+	shapelms_learn_section( 'curriculum', $context );
+}
+
+/**
+ * Notice after a locked item sent the learner back.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_locked_notice( $context ) {
+	if ( ! empty( $context['was_locked'] ) ) {
+		shapelms_learn_section( 'locked-notice', $context );
+	}
+}
+
+/**
+ * Item title.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_title( $context ) {
+	shapelms_learn_section( 'title', $context );
+}
+
+/**
+ * Item body: the quiz player, the lesson, or what an add-on prints for its own item type.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_item( $context ) {
+	if ( $context['is_quiz'] ) {
+		shapelms_learn_section( 'quiz', $context );
+		return;
+	}
+
+	if ( $context['is_lesson'] ) {
+		shapelms_learn_section( 'lesson', $context );
+		return;
+	}
+
+	/**
+	 * Renders the content of an add-on item type (for example an assignment).
+	 *
+	 * @param int    $item_id   Item id.
+	 * @param string $type      Item type.
+	 * @param int    $course_id Course id.
+	 * @param bool   $enrolled  Whether the viewer is enrolled.
+	 */
+	do_action( 'shapelms_learn_item_content', $context['item_id'], $context['item_type'], $context['course_id'], $context['enrolled'] );
+}
+
+/**
+ * Previous link (or an empty spacer).
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_previous( $context ) {
+	shapelms_learn_section( 'previous', $context );
+}
+
+/**
+ * Mark as complete button.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_complete( $context ) {
+	if ( $context['is_lesson'] && $context['enrolled'] ) {
+		shapelms_learn_section( 'complete', $context );
+	}
+}
+
+/**
+ * Next link, or Back to course after the last item.
+ *
+ * @param array $context Learn page context.
+ * @return void
+ */
+function shapelms_learn_next( $context ) {
+	shapelms_learn_section( 'next', $context );
+}
+
+/**
+ * Sign in / Sign up page: site logo.
+ *
+ * @param string $view login|register.
+ * @return void
+ */
+function shapelms_auth_page_logo( $view ) {
+	shapelms_get_template( 'auth/page-logo.php', array( 'view' => $view ) );
+}
+
+/**
+ * Sign in / Sign up page: the form for the current step (sign in, sign up, lost or reset
+ * password, or the signed-in card).
+ *
+ * @param string $view login|register.
+ * @return void
+ */
+function shapelms_auth_page_form( $view ) {
+	\ShapeLMS\Frontend\Auth::output( $view );
+}
+
+/**
+ * Sign in / Sign up page: "Back to {site}" link.
+ *
+ * @param string $view login|register.
+ * @return void
+ */
+function shapelms_auth_page_back_link( $view ) {
+	shapelms_get_template( 'auth/page-back-link.php', array( 'view' => $view ) );
+}

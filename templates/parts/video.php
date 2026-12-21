@@ -5,6 +5,7 @@
  * @var array $args { lesson_id }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -20,5 +21,5 @@ if ( ! $shapelms_html ) {
 }
 ?>
 <div class="shapelms-video shapelms-video--<?php echo esc_attr( $shapelms_source ); ?>">
-	<?php echo $shapelms_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iframe built with esc_url/esc_attr, wp_video_shortcode, or kses-sanitized embed. ?>
+	<?php echo wp_kses( $shapelms_html, \ShapeLMS\Frontend\VideoEmbed::allowed_html() ); ?>
 </div>

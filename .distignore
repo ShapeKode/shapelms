@@ -55,3 +55,6 @@ README.md
 error_log
 *.zip
 *.sh
+
+# Release output
+release

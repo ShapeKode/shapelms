@@ -211,7 +211,7 @@ class PayPalGateway implements GatewayInterface {
 						'description'  => sprintf( /* translators: 1: order id, 2: site name */ __( 'Order #%1$d on %2$s', 'shapelms' ), $order->id, get_bloginfo( 'name' ) ),
 						'amount'       => array(
 							'currency_code' => strtoupper( $order->currency ),
-							'value'         => number_format( (float) $order->total, 2, '.', '' ),
+							'value'         => self::format_amount( (float) $order->total, (string) $order->currency ),
 						),
 					),
 				),
@@ -365,7 +365,8 @@ class PayPalGateway implements GatewayInterface {
 				return self::webhook_result( $order ? (int) $order->id : 0, 'fail' );
 
 			case 'PAYMENT.CAPTURE.REFUNDED':
-				$result = self::webhook_result( isset( $resource['custom_id'] ) ? (int) $resource['custom_id'] : 0, 'refund' );
+				$order  = $this->refunded_order( $resource, false );
+				$result = self::webhook_result( $order ? (int) $order->id : 0, 'refund' );
 				// The refund carries the running total; less than the order total is a partial refund.
 				if ( isset( $resource['seller_payable_breakdown']['total_refunded_amount']['value'] ) ) {
 					$result['amount'] = (float) $resource['seller_payable_breakdown']['total_refunded_amount']['value'];
@@ -373,10 +374,61 @@ class PayPalGateway implements GatewayInterface {
 				return $result;
 
 			case 'PAYMENT.CAPTURE.REVERSED':
-				return self::webhook_result( isset( $resource['custom_id'] ) ? (int) $resource['custom_id'] : 0, 'refund' );
+				$order = $this->refunded_order( $resource, true );
+
+				return self::webhook_result( $order ? (int) $order->id : 0, 'refund' );
 		}
 
 		return self::webhook_result( 0, 'ignore' );
+	}
+
+	/**
+	 * The order a refund or reversal belongs to. custom_id alone is not enough: sites that share
+	 * one PayPal app all receive each other's events, and their order numbers overlap. The
+	 * capture must be the one this order was paid with.
+	 *
+	 * @param array<string, mixed> $payload    Refund (or, for a reversal, capture) object.
+	 * @param bool                 $is_capture Whether the resource is the capture itself.
+	 * @return object|null
+	 */
+	private function refunded_order( array $payload, $is_capture ) {
+		$order = $this->webhook_order( $payload );
+
+		if ( ! $order || '' === (string) $order->transaction_id ) {
+			return null;
+		}
+
+		$capture_id = $is_capture ? (string) ( $payload['id'] ?? '' ) : self::capture_id( $payload );
+
+		if ( '' === $capture_id ) {
+			return null;
+		}
+
+		if ( $capture_id === (string) $order->transaction_id ) {
+			return $order;
+		}
+
+		// An order paid before its capture id was known keeps the PayPal order id instead.
+		$capture = $this->request( 'GET', '/v2/payments/captures/' . rawurlencode( $capture_id ) );
+		$related = is_wp_error( $capture ) ? '' : (string) ( $capture['supplementary_data']['related_ids']['order_id'] ?? '' );
+
+		return '' !== $related && $related === (string) $order->transaction_id ? $order : null;
+	}
+
+	/**
+	 * The capture a refund was made against, from its "up" link.
+	 *
+	 * @param array<string, mixed> $refund Refund object.
+	 * @return string
+	 */
+	private static function capture_id( array $refund ) {
+		foreach ( (array) ( $refund['links'] ?? array() ) as $link ) {
+			if ( is_array( $link ) && 'up' === ( $link['rel'] ?? '' ) && preg_match( '#/captures/([A-Za-z0-9-]+)$#', (string) ( $link['href'] ?? '' ), $match ) ) {
+				return $match[1];
+			}
+		}
+
+		return '';
 	}
 
 	/**
@@ -417,6 +469,20 @@ class PayPalGateway implements GatewayInterface {
 	}
 
 	/**
+	 * Formats an amount the way PayPal expects: no decimals for HUF, JPY and TWD, two otherwise.
+	 * PayPal rejects decimals on those currencies (DECIMAL_PRECISION).
+	 *
+	 * @param float  $amount   Amount.
+	 * @param string $currency ISO currency code.
+	 * @return string
+	 */
+	private static function format_amount( $amount, $currency ) {
+		$decimals = in_array( strtoupper( $currency ), array( 'HUF', 'JPY', 'TWD' ), true ) ? 0 : 2;
+
+		return number_format( $amount, $decimals, '.', '' );
+	}
+
+	/**
 	 * Whether a capture paid the full order in the order's currency.
 	 *
 	 * @param array<string, mixed> $capture Capture.
@@ -426,7 +492,7 @@ class PayPalGateway implements GatewayInterface {
 	private function capture_matches( array $capture, $order ) {
 		$amount = isset( $capture['amount']['value'] ) ? (float) $capture['amount']['value'] : 0;
 
-		return strtoupper( (string) ( $capture['amount']['currency_code'] ?? '' ) ) === strtoupper( (string) $order->currency ) && $amount + 0.001 >= (float) $order->total;
+		return strtoupper( (string) ( $capture['amount']['currency_code'] ?? '' ) ) === strtoupper( (string) $order->currency ) && $amount + 0.001 >= (float) self::format_amount( (float) $order->total, (string) $order->currency );
 	}
 
 	/**

@@ -1,0 +1,16 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "shapelms/course-page",
+	"title": "Course Page Content",
+	"category": "shapelms",
+	"icon": "welcome-learn-more",
+	"description": "The ShapeLMS single course or course archive page body, for block theme templates.",
+	"keywords": [ "course", "archive", "template" ],
+	"textdomain": "shapelms",
+	"attributes": {
+		"template": { "type": "string", "enum": [ "single-course", "archive-course" ], "default": "single-course" }
+	},
+	"supports": { "html": false, "multiple": false, "reusable": false, "align": [ "wide", "full" ] },
+	"editorScript": "shapelms-blocks"
+}

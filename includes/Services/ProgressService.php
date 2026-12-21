@@ -220,7 +220,7 @@ class ProgressService {
 			)
 		);
 
-		$this->recalculate( $user_id, $course_id );
+		$this->recalculate( $user_id, $course_id, true );
 	}
 
 	/**
@@ -270,7 +270,7 @@ class ProgressService {
 			)
 		);
 
-		$this->recalculate( $user_id, $course_id );
+		$this->recalculate( $user_id, $course_id, true );
 	}
 
 	/**
@@ -315,11 +315,14 @@ class ProgressService {
 	/**
 	 * Recalculates course progress and completes the course when everything is done.
 	 *
-	 * @param int $user_id   User id.
-	 * @param int $course_id Course id.
+	 * @param int  $user_id   User id.
+	 * @param int  $course_id Course id.
+	 * @param bool $reopen    Whether a completed course that is no longer complete goes back to
+	 *                        active. Only a grade taken back does this; new lessons added to a
+	 *                        course leave its graduates completed.
 	 * @return array<string, mixed>
 	 */
-	public function recalculate( $user_id, $course_id ) {
+	public function recalculate( $user_id, $course_id, $reopen = false ) {
 		$summary    = $this->summary( $user_id, $course_id );
 		$enrollment = $this->enrollments->get( $user_id, $course_id );
 
@@ -337,10 +340,28 @@ class ProgressService {
 			$update['completed_at'] = shapelms_now();
 		}
 
+		$reopened = $reopen && ! $summary['completed'] && 'completed' === $enrollment->status;
+
+		if ( $reopened ) {
+			$update['status']       = 'active';
+			$update['completed_at'] = null;
+		}
+
 		$this->enrollments->update( (int) $enrollment->id, $update );
 
 		if ( $summary['completed'] && 'completed' !== $enrollment->status ) {
 			Events::fire( Events::COURSE_COMPLETED, $user_id, array( 'course_id' => (int) $course_id ) );
+		}
+
+		if ( $reopened ) {
+			/**
+			 * Fires when a completed course is open again because a grade was taken back.
+			 * Add-ons that awarded something for the completion can withdraw it here.
+			 *
+			 * @param int $user_id   User id.
+			 * @param int $course_id Course id.
+			 */
+			do_action( 'shapelms_course_reopened', (int) $user_id, (int) $course_id );
 		}
 
 		return $summary;

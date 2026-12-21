@@ -59,7 +59,9 @@ class Activator {
 		Pages::create_pages();
 
 		\ShapeLMS\Content\PostTypes::register_static();
+		( new \ShapeLMS\Content\Taxonomies() )->register();
 		flush_rewrite_rules();
+		update_option( 'shapelms_rewrite_version', \ShapeLMS\Content\PostTypes::REWRITE_VERSION );
 
 		if ( ! get_option( 'shapelms_version' ) ) {
 			set_transient( 'shapelms_activation_redirect', 1, 60 );

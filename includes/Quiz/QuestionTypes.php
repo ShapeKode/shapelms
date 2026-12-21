@@ -39,6 +39,8 @@ class QuestionTypes {
 			new Types\TrueFalse(),
 			new Types\ShortAnswer(),
 			new Types\FillBlank(),
+			new Types\ImageChoice(),
+			new Types\ImageMatching(),
 		);
 
 		/**

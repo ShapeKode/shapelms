@@ -23,3 +23,6 @@ Thumbs.db
 *.zip
 /coverage/
 /tests/tmp/
+
+# Release output
+/release/

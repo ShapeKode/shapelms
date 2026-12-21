@@ -234,32 +234,20 @@ class StudentsController extends RestController {
 			return $this->paginated( array(), 0, (int) $request->get_param( 'per_page' ) );
 		}
 
-		$per_page = (int) $request->get_param( 'per_page' );
-		$page     = (int) $request->get_param( 'page' );
-		$where    = array( 'course_id' => $course_ids );
-
-		if ( $request->get_param( 'status' ) ) {
-			$where['status'] = $request->get_param( 'status' );
-		}
-
-		$total = $this->enrollments->count( $where );
-		$rows  = $this->enrollments->where(
-			$where,
+		// Same search and sort as the admin list, limited to the instructor's courses.
+		$result = $this->enrollments->paginate(
 			array(
-				'orderby' => 'started_at',
-				'order'   => 'DESC',
-				'limit'   => $per_page,
-				'offset'  => ( $page - 1 ) * $per_page,
+				'search'     => $request->get_param( 'search' ),
+				'course_ids' => $course_ids,
+				'status'     => $request->get_param( 'status' ),
+				'page'       => $request->get_param( 'page' ),
+				'per_page'   => $request->get_param( 'per_page' ),
+				'orderby'    => $request->get_param( 'orderby' ),
+				'order'      => $request->get_param( 'order' ),
 			)
 		);
 
-		foreach ( $rows as $row ) {
-			$user              = get_userdata( (int) $row->user_id );
-			$row->display_name = $user ? $user->display_name : '';
-			$row->user_email   = $user ? $user->user_email : '';
-		}
-
-		return $this->paginated( array_map( array( $this, 'row' ), $rows ), $total, $per_page );
+		return $this->paginated( array_map( array( $this, 'row' ), $result['items'] ), $result['total'], (int) $request->get_param( 'per_page' ) );
 	}
 
 	/**

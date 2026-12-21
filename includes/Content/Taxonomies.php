@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use ShapeLMS\Core\Capabilities;
+use ShapeLMS\Core\Settings;
 
 /**
  * Registers course categories and tags.
@@ -55,7 +56,7 @@ class Taxonomies {
 				'show_in_rest'      => true,
 				'rest_base'         => 'shapelms-course-categories',
 				'rewrite'           => array(
-					'slug'         => 'course-category',
+					'slug'         => self::category_slug(),
 					'hierarchical' => true,
 				),
 				'capabilities'      => $caps,
@@ -82,9 +83,31 @@ class Taxonomies {
 				'show_admin_column' => true,
 				'show_in_rest'      => true,
 				'rest_base'         => 'shapelms-course-tags',
-				'rewrite'           => array( 'slug' => 'course-tag' ),
+				'rewrite'           => array( 'slug' => self::tag_slug() ),
 				'capabilities'      => $caps,
 			)
 		);
+	}
+
+	/**
+	 * Category archive base ("course-category" by default), set in Settings → General.
+	 *
+	 * @return string
+	 */
+	public static function category_slug() {
+		$slug = sanitize_title( (string) Settings::get( 'general', 'category_slug', 'course-category' ) );
+
+		return $slug ? $slug : 'course-category';
+	}
+
+	/**
+	 * Tag archive base ("course-tag" by default), set in Settings → General.
+	 *
+	 * @return string
+	 */
+	public static function tag_slug() {
+		$slug = sanitize_title( (string) Settings::get( 'general', 'tag_slug', 'course-tag' ) );
+
+		return $slug ? $slug : 'course-tag';
 	}
 }

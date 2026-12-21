@@ -82,6 +82,6 @@ class EnrollButton extends Widget_Base {
 	protected function render() {
 		$settings = $this->get_settings_for_display();
 
-		echo \ShapeLMS\Blocks\Blocks::render_enroll_button( array( 'courseId' => (int) $settings['course_id'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template output is escaped.
+		\ShapeLMS\Blocks\Blocks::output_enroll_button( array( 'courseId' => (int) $settings['course_id'] ) );
 	}
 }

@@ -3,6 +3,7 @@
  * Instructor registration form.
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -11,8 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShapeLMS\Services\InstructorService;
 
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only status flag.
-$shapelms_registered = isset( $_GET['registered'] ) ? sanitize_key( wp_unslash( $_GET['registered'] ) ) : '';
+$shapelms_registered = shapelms_query_key( 'registered' );
 $shapelms_errors     = \ShapeLMS\Modules\Instructors\Module::errors();
 $shapelms_user_id    = get_current_user_id();
 $shapelms_status     = $shapelms_user_id ? InstructorService::status( $shapelms_user_id ) : '';
@@ -63,7 +63,8 @@ $shapelms_status     = $shapelms_user_id ? InstructorService::status( $shapelms_
 				</div>
 				<div class="shapelms-field">
 					<label for="shapelms-reg-password"><?php esc_html_e( 'Password', 'shapelms' ); ?></label>
-					<input id="shapelms-reg-password" class="shapelms-input" type="password" name="password" required minlength="8" autocomplete="new-password">
+					<input id="shapelms-reg-password" class="shapelms-input" type="password" name="password" required minlength="8" pattern="<?php echo esc_attr( \ShapeLMS\Frontend\Auth::PASSWORD_PATTERN ); ?>" title="<?php echo esc_attr( \ShapeLMS\Frontend\Auth::password_hint() ); ?>" aria-describedby="shapelms-reg-password-hint" autocomplete="new-password">
+					<small id="shapelms-reg-password-hint" class="shapelms-muted"><?php echo esc_html( \ShapeLMS\Frontend\Auth::password_hint() ); ?></small>
 				</div>
 				<p class="shapelms-muted"><?php echo wp_kses_post( sprintf( /* translators: %s: login url */ __( 'Already have an account? <a href="%s">Log in</a> first.', 'shapelms' ), esc_url( shapelms_login_url( (string) get_permalink() ) ) ) ); ?></p>
 			<?php endif; ?>

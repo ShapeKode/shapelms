@@ -125,17 +125,23 @@ export default function Courses( { config } ) {
 	const inTrash = listState.query.status === 'trash';
 
 	const bulkOptions = inTrash
-		? [ { value: 'restore', label: __( 'Restore', 'shapelms' ) } ]
+		? ( config.canDelete ? [ { value: 'restore', label: __( 'Restore', 'shapelms' ) } ] : [] )
 		: [
 			...( config.canPublish ? [ { value: 'publish', label: __( 'Publish', 'shapelms' ) } ] : [] ),
 			{ value: 'pending', label: __( 'Pending', 'shapelms' ) },
 			{ value: 'draft', label: __( 'Draft', 'shapelms' ) },
-			{ value: 'trash', label: __( 'Move to trash', 'shapelms' ) },
+			...( config.canDelete ? [ { value: 'trash', label: __( 'Move to trash', 'shapelms' ) } ] : [] ),
 		];
 
 	const applyBulk = ( action ) => {
-		const ids = selectedIds;
+		// Trashing and restoring are left to each course's author (or a manager): skip the rest.
+		const ids = [ 'trash', 'restore' ].includes( action )
+			? selectedIds.filter( ( id ) => listState.items.some( ( row ) => row.id === id && row.can_delete ) )
+			: selectedIds;
 		if ( ! ids.length ) {
+			if ( selectedIds.length ) {
+				notifyError( __( 'Only the course author can trash or restore these courses.', 'shapelms' ) );
+			}
 			return;
 		}
 		if ( action === 'trash' && ! window.confirm( /* translators: %d: number of courses */ sprintf( _n( 'Move %d course to the trash?', 'Move %d courses to the trash?', ids.length, 'shapelms' ), ids.length ) ) ) {
@@ -166,7 +172,7 @@ export default function Courses( { config } ) {
 
 	const statusOptions = ( course ) => Object.keys( statusLabel )
 		// Scheduling needs a date, so it happens in the builder.
-		.filter( ( status ) => status === course.status || ( status !== 'future' && ( config.canPublish || ! [ 'publish', 'private' ].includes( status ) ) ) )
+		.filter( ( status ) => status === course.status || ( status !== 'future' && ( status !== 'trash' || course.can_delete ) && ( config.canPublish || ! [ 'publish', 'private' ].includes( status ) ) ) )
 		.map( ( status ) => <option key={ status } value={ status }>{ statusLabel[ status ] }</option> );
 
 	const columns = [
@@ -195,7 +201,7 @@ export default function Courses( { config } ) {
 					className={ `shapelms-status-select is-${ statusTone[ row.status ] || 'neutral' }` }
 					aria-label={ /* translators: %s: course title */ sprintf( __( 'Status of %s', 'shapelms' ), row.title ) }
 					value={ row.status }
-					disabled={ changing === row.id }
+					disabled={ changing === row.id || ( row.status === 'trash' && ! row.can_delete ) }
 					onChange={ ( e ) => changeStatus( row, e.target.value ) }
 				>
 					{ statusOptions( row ) }
@@ -245,7 +251,7 @@ export default function Courses( { config } ) {
 				<>
 					<Button size="compact" variant="secondary" href={ row.edit_url }>{ __( 'Edit', 'shapelms' ) }</Button>
 					<Button size="compact" variant="tertiary" href={ row.url } target="_blank">{ __( 'View', 'shapelms' ) }</Button>
-					<Button size="compact" variant="tertiary" isDestructive onClick={ () => trash( row ) }>{ __( 'Trash', 'shapelms' ) }</Button>
+					{ row.can_delete && <Button size="compact" variant="tertiary" isDestructive onClick={ () => trash( row ) }>{ __( 'Trash', 'shapelms' ) }</Button> }
 				</>
 			) ),
 		},
@@ -275,7 +281,7 @@ export default function Courses( { config } ) {
 							{ value: 'draft', label: __( 'Draft', 'shapelms' ) },
 							{ value: 'pending', label: __( 'Pending review', 'shapelms' ) },
 							{ value: 'private', label: __( 'Private', 'shapelms' ) },
-							{ value: 'trash', label: __( 'Trash', 'shapelms' ) },
+							...( config.canDelete ? [ { value: 'trash', label: __( 'Trash', 'shapelms' ) } ] : [] ),
 						] }
 					/>
 				</Toolbar>

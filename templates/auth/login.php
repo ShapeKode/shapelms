@@ -4,7 +4,12 @@
  *
  * @var array $args { redirect_to, attempt, flags }
  *
+ * Hooks (each gets $args): shapelms_before_login_form, shapelms_login_form_start (first in the
+ * form), shapelms_login_form (after the fields, for extra fields or a captcha),
+ * shapelms_login_form_end (after the button) and shapelms_after_login_form.
+ *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -31,12 +36,16 @@ $shapelms_action   = shapelms_login_url( $shapelms_redirect );
 			</div>
 		<?php endif; ?>
 
+		<?php do_action( 'shapelms_before_login_form', $args ); ?>
+
 		<form method="post" action="<?php echo esc_url( $shapelms_action ); ?>" class="shapelms-auth__form">
 			<?php wp_nonce_field( 'shapelms_login', 'shapelms_nonce' ); ?>
 			<input type="hidden" name="shapelms_login" value="1">
 			<?php if ( $shapelms_redirect ) : ?>
 				<input type="hidden" name="redirect_to" value="<?php echo esc_attr( $shapelms_redirect ); ?>">
 			<?php endif; ?>
+
+			<?php do_action( 'shapelms_login_form_start', $args ); ?>
 
 			<div class="shapelms-field">
 				<label for="shapelms-login-user"><?php esc_html_e( 'Username or Email Address', 'shapelms' ); ?></label>
@@ -47,6 +56,8 @@ $shapelms_action   = shapelms_login_url( $shapelms_redirect );
 				<input id="shapelms-login-pass" class="shapelms-input" type="password" name="pwd" required autocomplete="current-password">
 			</div>
 
+			<?php do_action( 'shapelms_login_form', $args ); ?>
+
 			<div class="shapelms-auth__row">
 				<label class="shapelms-auth__remember">
 					<input type="checkbox" name="rememberme" value="forever">
@@ -56,7 +67,11 @@ $shapelms_action   = shapelms_login_url( $shapelms_redirect );
 			</div>
 
 			<button type="submit" class="shapelms-btn shapelms-btn--auth shapelms-btn--block"><?php esc_html_e( 'Sign in', 'shapelms' ); ?></button>
+
+			<?php do_action( 'shapelms_login_form_end', $args ); ?>
 		</form>
+
+		<?php do_action( 'shapelms_after_login_form', $args ); ?>
 
 		<?php shapelms_get_template( 'auth/parts/after-form.php', array( 'view' => 'login' ) ); ?>
 	</div>

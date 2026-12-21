@@ -5,15 +5,15 @@
  * @var array $args { user }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$shapelms_ids = \ShapeLMS\Services\InstructorService::course_ids( (int) $args['user']->ID, array( 'publish' ) );
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only paging.
-$shapelms_page  = isset( $_GET['paged'] ) ? max( 1, absint( wp_unslash( $_GET['paged'] ) ) ) : 1;
+$shapelms_ids   = \ShapeLMS\Services\InstructorService::course_ids( (int) $args['user']->ID, array( 'publish' ) );
+$shapelms_page  = max( 1, shapelms_query_int( 'paged' ) );
 $shapelms_rows  = array();
 $shapelms_total = 0;
 
@@ -24,6 +24,7 @@ if ( $shapelms_ids ) {
 		'status'    => array( 'active', 'completed' ),
 	);
 	$shapelms_total = $shapelms_repo->count( $shapelms_where );
+	$shapelms_page  = min( $shapelms_page, max( 1, (int) ceil( $shapelms_total / 25 ) ) );
 	$shapelms_rows  = $shapelms_repo->where(
 		$shapelms_where,
 		array(

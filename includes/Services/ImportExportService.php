@@ -321,26 +321,14 @@ class ImportExportService {
 	 * @return void
 	 */
 	private function import_meta( $post_id, $post_type, array $meta ) {
-		foreach ( Meta::definitions()[ $post_type ] as $key => $field ) {
+		foreach ( array_keys( Meta::definitions()[ $post_type ] ) as $key ) {
 			$short = str_replace( '_shapelms_', '', $key );
 
 			if ( ! array_key_exists( $short, $meta ) ) {
 				continue;
 			}
 
-			$value = $meta[ $short ];
-
-			if ( isset( $field['sanitize'] ) ) {
-				$value = call_user_func( $field['sanitize'], $value );
-			} elseif ( 'integer' === $field['type'] ) {
-				$value = absint( $value );
-			} elseif ( 'number' === $field['type'] ) {
-				$value = (float) $value;
-			} elseif ( 'boolean' === $field['type'] ) {
-				$value = rest_sanitize_boolean( $value );
-			} else {
-				$value = sanitize_text_field( (string) $value );
-			}
+			$value = Meta::sanitize_value( $key, $meta[ $short ], $post_type );
 
 			update_post_meta( $post_id, $key, wp_slash( $value ) );
 		}
@@ -385,8 +373,9 @@ class ImportExportService {
 			return new \WP_Error( 'shapelms_demo_missing', __( 'Demo file not found.', 'shapelms' ) );
 		}
 
-		$data   = json_decode( (string) file_get_contents( $file ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-		$result = $this->import( is_array( $data ) ? $data : array() );
+		$filesystem = shapelms_filesystem();
+		$data       = $filesystem ? json_decode( (string) $filesystem->get_contents( $file ), true ) : null;
+		$result     = $this->import( is_array( $data ) ? $data : array() );
 
 		if ( is_wp_error( $result ) ) {
 			return $result;

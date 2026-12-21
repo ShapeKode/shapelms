@@ -1808,6 +1808,96 @@
 	margin-left: auto;
 }
 
+/* Image choice */
+.shapelms-image-choice {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+	gap: 12px;
+}
+
+.shapelms-image-choice__hint {
+	grid-column: 1 / -1;
+	margin: 0;
+}
+
+.shapelms-image-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	border: 2px solid var(--shapelms-border);
+	border-radius: var(--shapelms-radius);
+	background: var(--shapelms-bg);
+	cursor: pointer;
+}
+
+.shapelms-image-card:has(input:checked) {
+	border-color: var(--shapelms-primary);
+	box-shadow: 0 0 0 3px rgba(var(--shapelms-primary-rgb), 0.15);
+}
+
+.shapelms-image-card:has(input:focus-visible) {
+	outline: 2px solid var(--shapelms-primary);
+	outline-offset: 2px;
+}
+
+.shapelms-image-card input {
+	position: absolute;
+	top: 14px;
+	left: 14px;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--shapelms-primary);
+}
+
+.shapelms-image-card img {
+	display: block;
+	width: 100%;
+	aspect-ratio: 4 / 3;
+	object-fit: cover;
+	border-radius: 6px;
+}
+
+.shapelms-image-card__caption {
+	font-size: 14px;
+	text-align: center;
+}
+
+/* Image matching */
+.shapelms-image-matching__row {
+	display: grid;
+	grid-template-columns: 160px minmax(0, 1fr);
+	gap: 12px;
+	align-items: center;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--shapelms-border);
+}
+
+.shapelms-image-matching__row:last-child {
+	border-bottom: 0;
+}
+
+.shapelms-image-matching__prompt img {
+	display: block;
+	width: 100%;
+	max-height: 120px;
+	border-radius: 6px;
+	object-fit: cover;
+}
+
+.shapelms-result__note {
+	margin: 8px 0 0;
+	text-align: center;
+}
+
+@media (max-width: 600px) {
+	.shapelms-image-matching__row {
+		grid-template-columns: 1fr;
+	}
+}
+
 .shapelms-blanks {
 	line-height: 2.4;
 }
@@ -2214,6 +2304,54 @@
 	padding-top: 12px;
 	font-size: 20px;
 	font-weight: 700;
+}
+
+.shapelms-coupon {
+	display: flex;
+	gap: 8px;
+	margin: 16px 0 0;
+}
+
+.shapelms-coupon .shapelms-input {
+	flex: 1;
+	min-width: 0;
+}
+
+.shapelms-coupon[hidden],
+.shapelms-coupon__applied[hidden] {
+	display: none;
+}
+
+.shapelms-coupon__applied {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 16px 0 0;
+	font-weight: 600;
+}
+
+.shapelms-coupon__applied button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--shapelms-primary);
+	font: inherit;
+	font-weight: 400;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.shapelms-coupon__message {
+	margin: 6px 0 0;
+	font-size: 14px;
+}
+
+.shapelms-coupon__message:empty {
+	display: none;
+}
+
+.shapelms-coupon__message.is-error {
+	color: var(--shapelms-danger, #b91c1c);
 }
 
 .shapelms-cart__item {

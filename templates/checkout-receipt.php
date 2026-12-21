@@ -5,6 +5,7 @@
  * @var array $args { order, gateway }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -42,6 +43,9 @@ $shapelms_steps   = $shapelms_held && $shapelms_gateway instanceof \ShapeLMS\Mod
 		<?php endif; ?>
 		<?php foreach ( $shapelms_items as $shapelms_item ) : ?>
 			<li><span><?php echo esc_html( $shapelms_item->title ); ?></span><strong><?php echo esc_html( shapelms_format_price( (float) $shapelms_item->price ) ); ?></strong></li>
+		<?php endforeach; ?>
+		<?php foreach ( \ShapeLMS\Services\OrderService::summary_lines( $shapelms_order ) as $shapelms_line ) : ?>
+			<li><span><?php echo esc_html( $shapelms_line['label'] ); ?></span><strong><?php echo esc_html( $shapelms_line['amount'] ); ?></strong></li>
 		<?php endforeach; ?>
 		<li class="shapelms-receipt__total"><span><?php esc_html_e( 'Total', 'shapelms' ); ?></span><strong><?php echo esc_html( shapelms_format_price( (float) $shapelms_order->total ) ); ?></strong></li>
 		<?php if ( $shapelms_held ) : ?>

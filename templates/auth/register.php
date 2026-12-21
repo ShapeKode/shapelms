@@ -4,7 +4,12 @@
  *
  * @var array $args { redirect_to, attempt, flags }
  *
+ * Hooks (each gets $args): shapelms_before_register_form, shapelms_register_form_start (first in the
+ * form), shapelms_register_form (after the fields, for extra fields or a captcha),
+ * shapelms_register_form_end (after the button) and shapelms_after_register_form.
+ *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -30,6 +35,8 @@ $shapelms_open     = \ShapeLMS\Frontend\Auth::is_open();
 				</div>
 			<?php endif; ?>
 
+			<?php do_action( 'shapelms_before_register_form', $args ); ?>
+
 			<form method="post" action="<?php echo esc_url( shapelms_register_url( $shapelms_redirect ) ); ?>" class="shapelms-auth__form">
 				<?php wp_nonce_field( 'shapelms_student_register', 'shapelms_nonce' ); ?>
 				<input type="hidden" name="shapelms_student_register" value="1">
@@ -41,6 +48,8 @@ $shapelms_open     = \ShapeLMS\Frontend\Auth::is_open();
 					<input id="shapelms-signup-website" type="text" name="shapelms_website" value="" tabindex="-1" autocomplete="off">
 				</div>
 
+				<?php do_action( 'shapelms_register_form_start', $args ); ?>
+
 				<div class="shapelms-field">
 					<label for="shapelms-signup-username"><?php esc_html_e( 'Username', 'shapelms' ); ?></label>
 					<input id="shapelms-signup-username" class="shapelms-input" type="text" name="username" value="<?php echo esc_attr( $shapelms_attempt['username'] ); ?>" required autocomplete="username" autofocus>
@@ -51,15 +60,22 @@ $shapelms_open     = \ShapeLMS\Frontend\Auth::is_open();
 				</div>
 				<div class="shapelms-field">
 					<label for="shapelms-signup-password"><?php esc_html_e( 'Password', 'shapelms' ); ?></label>
-					<input id="shapelms-signup-password" class="shapelms-input" type="password" name="password" required minlength="8" autocomplete="new-password">
+					<input id="shapelms-signup-password" class="shapelms-input" type="password" name="password" required minlength="8" pattern="<?php echo esc_attr( \ShapeLMS\Frontend\Auth::PASSWORD_PATTERN ); ?>" title="<?php echo esc_attr( \ShapeLMS\Frontend\Auth::password_hint() ); ?>" aria-describedby="shapelms-signup-password-hint" autocomplete="new-password">
+					<small id="shapelms-signup-password-hint" class="shapelms-muted"><?php echo esc_html( \ShapeLMS\Frontend\Auth::password_hint() ); ?></small>
 				</div>
 				<div class="shapelms-field">
 					<label for="shapelms-signup-password-confirm"><?php esc_html_e( 'Confirm password', 'shapelms' ); ?></label>
 					<input id="shapelms-signup-password-confirm" class="shapelms-input" type="password" name="password_confirm" required minlength="8" autocomplete="new-password">
 				</div>
 
+				<?php do_action( 'shapelms_register_form', $args ); ?>
+
 				<button type="submit" class="shapelms-btn shapelms-btn--auth shapelms-btn--block"><?php esc_html_e( 'Register', 'shapelms' ); ?></button>
+
+				<?php do_action( 'shapelms_register_form_end', $args ); ?>
 			</form>
+
+			<?php do_action( 'shapelms_after_register_form', $args ); ?>
 
 			<?php shapelms_get_template( 'auth/parts/after-form.php', array( 'view' => 'register' ) ); ?>
 		<?php endif; ?>

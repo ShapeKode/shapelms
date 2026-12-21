@@ -125,17 +125,15 @@ class ReportService {
 		);
 
 		if ( $is_manager ) {
+			// paid_at is UTC; the period is in site days.
 			$data['revenue']             = $this->orders->revenue();
-			$data['period_revenue']      = $this->orders->revenue( $from . ' 00:00:00', $to . ' 23:59:59' );
+			$data['period_revenue']      = $this->orders->revenue( get_gmt_from_date( $from . ' 00:00:00' ), get_gmt_from_date( $to . ' 23:59:59' ) );
 			$data['revenue_html']        = shapelms_format_price( $data['revenue'] );
 			$data['period_revenue_html'] = shapelms_format_price( $data['period_revenue'] );
 			$data['orders']              = $this->orders->count(
 				array(
 					'status'     => 'completed',
-					'trashed_at' => array(
-						'op'    => '=',
-						'value' => null,
-					),
+					'trashed_at' => null,
 				)
 			);
 			$data['recent']              = array_map( array( $this, 'format_activity' ), $this->activity->recent( 15, array( Events::COURSE_ENROLLED, Events::COURSE_COMPLETED, Events::QUIZ_FINISHED, Events::ORDER_COMPLETED, Events::REVIEW_SUBMITTED, Events::INSTRUCTOR_APPLIED ) ) );
@@ -170,17 +168,16 @@ class ReportService {
 			return array();
 		}
 
+		// A fixed number of queries however many courses there are.
+		_prime_post_caches( $ids, false, true );
+
 		$counts = $this->enrollments->counts_for_courses( $ids );
+		$done   = $this->enrollments->completed_for_courses( $ids );
 		$rows   = array();
 
 		foreach ( $ids as $id ) {
 			$total     = isset( $counts[ $id ] ) ? $counts[ $id ] : 0;
-			$completed = $this->enrollments->count(
-				array(
-					'course_id' => $id,
-					'status'    => 'completed',
-				)
-			);
+			$completed = isset( $done[ $id ] ) ? $done[ $id ] : 0;
 			$rating    = CourseService::rating( $id );
 
 			$rows[] = array(
@@ -220,19 +217,8 @@ class ReportService {
 			return array();
 		}
 
-		if ( $course_id || empty( $course_ids ) ) {
-			return $this->activity->daily_counts( $event, $from, $to, $course_id );
-		}
-
-		$merged = array();
-		foreach ( $course_ids as $id ) {
-			foreach ( $this->activity->daily_counts( $event, $from, $to, $id ) as $day => $count ) {
-				$merged[ $day ] = ( $merged[ $day ] ?? 0 ) + $count;
-			}
-		}
-		ksort( $merged );
-
-		return $merged;
+		// One query for all of an instructor's courses.
+		return $this->activity->daily_counts( $event, $from, $to, $course_id ? $course_id : $course_ids );
 	}
 
 	/**

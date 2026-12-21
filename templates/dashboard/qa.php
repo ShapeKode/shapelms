@@ -5,6 +5,7 @@
  * @var array $args { user }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -36,10 +37,9 @@ usort(
 $shapelms_per_page = max( 1, (int) apply_filters( 'shapelms_dashboard_qa_per_page', 20 ) );
 $shapelms_total    = count( $shapelms_threads );
 $shapelms_pages    = (int) ceil( $shapelms_total / $shapelms_per_page );
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only pagination.
-$shapelms_paged   = isset( $_GET['qa_page'] ) ? max( 1, absint( wp_unslash( $_GET['qa_page'] ) ) ) : 1;
-$shapelms_paged   = min( $shapelms_paged, max( 1, $shapelms_pages ) );
-$shapelms_threads = array_slice( $shapelms_threads, ( $shapelms_paged - 1 ) * $shapelms_per_page, $shapelms_per_page );
+$shapelms_paged    = max( 1, shapelms_query_int( 'qa_page' ) );
+$shapelms_paged    = min( $shapelms_paged, max( 1, $shapelms_pages ) );
+$shapelms_threads  = array_slice( $shapelms_threads, ( $shapelms_paged - 1 ) * $shapelms_per_page, $shapelms_per_page );
 ?>
 <h2><?php esc_html_e( 'Questions from students', 'shapelms' ); ?></h2>
 

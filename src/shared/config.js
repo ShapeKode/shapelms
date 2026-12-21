@@ -19,6 +19,7 @@ export function readConfig( root ) {
 	} );
 	data.canManage = data.canManage === '1';
 	data.canPublish = data.canPublish === '1';
+	data.canDelete = data.canDelete === '1';
 	data.sequentialDefault = data.sequentialDefault === '1';
 	data.setupDone = data.setupDone === '1';
 	data.userId = parseInt( data.userId, 10 ) || 0;

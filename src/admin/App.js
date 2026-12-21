@@ -12,6 +12,7 @@ import QA from './screens/QA';
 import Announcements from './screens/Announcements';
 import Instructors from './screens/Instructors';
 import Orders from './screens/Orders';
+import Coupons from './screens/Coupons';
 import Reports from './screens/Reports';
 import Modules from './screens/Modules';
 import Settings from './screens/Settings';
@@ -26,6 +27,7 @@ const screens = {
 	announcements: Announcements,
 	instructors: Instructors,
 	orders: Orders,
+	coupons: Coupons,
 	reports: Reports,
 	modules: Modules,
 	settings: Settings,

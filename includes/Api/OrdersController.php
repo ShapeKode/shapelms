@@ -81,7 +81,7 @@ class OrdersController extends RestController {
 						'payment' => array(
 							'type'    => 'string',
 							'default' => '',
-							'enum'    => array_merge( array( '' ), array_keys( OrderRepository::PAYMENT_SQL ) ),
+							'enum'    => array_merge( array( '' ), OrderRepository::PAYMENT_FILTERS ),
 						),
 						'orderby' => array(
 							'type'    => 'string',
@@ -299,7 +299,7 @@ class OrdersController extends RestController {
 			)
 		);
 
-		return array_map( array( $this->service, 'to_array' ), $result['items'] );
+		return array_map( array( $this->service, 'to_customer_array' ), $result['items'] );
 	}
 
 	/**
@@ -381,12 +381,23 @@ class OrdersController extends RestController {
 	}
 
 	/**
-	 * Deletes an order (does not change enrollments).
+	 * Deletes an order for good (does not change enrollments). Like the bulk action, only an
+	 * order already in the trash can be deleted, so a paid order is never lost in one call.
 	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return array{deleted: bool}
+	 * @return array{deleted: bool}|\WP_Error
 	 */
 	public function delete_order( WP_REST_Request $request ) {
+		$order = $this->orders->find( (int) $request->get_param( 'id' ) );
+
+		if ( ! $order ) {
+			return new \WP_Error( 'shapelms_not_found', __( 'Order not found.', 'shapelms' ), array( 'status' => 404 ) );
+		}
+
+		if ( empty( $order->trashed_at ) ) {
+			return new \WP_Error( 'shapelms_order_not_trashed', __( 'Move the order to the trash before deleting it permanently.', 'shapelms' ), array( 'status' => 409 ) );
+		}
+
 		return array( 'deleted' => $this->orders->delete( (int) $request->get_param( 'id' ) ) );
 	}
 }

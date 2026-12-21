@@ -164,6 +164,19 @@ class Meta {
 					'type'    => 'integer',
 					'default' => 0,
 				),
+				'_shapelms_question_limit'     => array(
+					'type'    => 'integer',
+					'default' => 0,
+				),
+				'_shapelms_grade_method'       => array(
+					'type'     => 'string',
+					'default'  => 'highest',
+					'sanitize' => array( __CLASS__, 'sanitize_grade_method' ),
+				),
+				'_shapelms_negative_marking'   => array(
+					'type'    => 'integer',
+					'default' => 0,
+				),
 			),
 			PostTypes::QUESTION => array(
 				'_shapelms_type'        => array(
@@ -230,6 +243,124 @@ class Meta {
 
 				register_post_meta( $post_type, $key, $args );
 			}
+		}
+	}
+
+	/**
+	 * Sanitizes one meta value before it is saved.
+	 *
+	 * Every ShapeLMS meta key is named here with its sanitizer. Keys added by
+	 * add-ons through the shapelms_meta_definitions filter run the
+	 * sanitize_callback they were registered with (register_post_meta()).
+	 *
+	 * @param string $key       Meta key, with the _shapelms_ prefix.
+	 * @param mixed  $value     Raw value.
+	 * @param string $post_type Post type the meta belongs to.
+	 * @return mixed
+	 */
+	public static function sanitize_value( $key, $value, $post_type ) {
+		switch ( $key ) {
+			case '_shapelms_level':
+				return self::sanitize_level( $value );
+
+			case '_shapelms_requirements':
+			case '_shapelms_outcomes':
+			case '_shapelms_audience':
+				return self::sanitize_string_list( $value );
+
+			case '_shapelms_intro_video':
+			case '_shapelms_video_url':
+				return esc_url_raw( (string) $value );
+
+			case '_shapelms_price_type':
+				return self::sanitize_price_type( $value );
+
+			case '_shapelms_instructors':
+			case '_shapelms_prerequisites':
+			case '_shapelms_attachments':
+				return self::sanitize_int_list( $value );
+
+			case '_shapelms_progression':
+				return self::sanitize_progression( $value );
+
+			case '_shapelms_video_source':
+				return self::sanitize_video_source( $value );
+
+			case '_shapelms_video_embed':
+				return self::sanitize_embed( $value );
+
+			case '_shapelms_feedback_mode':
+				return self::sanitize_feedback_mode( $value );
+
+			case '_shapelms_grade_method':
+				return self::sanitize_grade_method( $value );
+
+			case '_shapelms_negative_marking':
+				return min( 100, absint( $value ) );
+
+			case '_shapelms_type':
+				return sanitize_key( (string) $value );
+
+			case '_shapelms_options':
+				return self::sanitize_options( $value );
+
+			case '_shapelms_correct':
+				return self::sanitize_answer_list( $value );
+
+			case '_shapelms_explanation':
+				return wp_kses_post( (string) $value );
+
+			case '_shapelms_settings':
+				return self::sanitize_settings( $value );
+
+			case '_shapelms_duration':
+			case '_shapelms_max_students':
+			case '_shapelms_woo_product_id':
+			case '_shapelms_video_duration':
+			case '_shapelms_time_limit':
+			case '_shapelms_attempts_allowed':
+			case '_shapelms_pass_mark':
+			case '_shapelms_questions_per_page':
+			case '_shapelms_question_limit':
+				return absint( $value );
+
+			case '_shapelms_price':
+			case '_shapelms_sale_price':
+				return (float) $value;
+
+			case '_shapelms_points':
+				return max( 0, (float) $value );
+
+			case '_shapelms_featured':
+			case '_shapelms_public':
+			case '_shapelms_preview':
+			case '_shapelms_randomize':
+			case '_shapelms_show_answers':
+				return rest_sanitize_boolean( $value );
+		}
+
+		// Add-on meta: its registered sanitize_callback, or a sanitizer for its declared type.
+		$definitions = self::definitions();
+		$field       = isset( $definitions[ $post_type ][ $key ] ) ? $definitions[ $post_type ][ $key ] : array();
+
+		if ( isset( $field['sanitize'] ) ) {
+			return sanitize_meta( $key, $value, 'post', $post_type );
+		}
+
+		$type = isset( $field['type'] ) ? $field['type'] : 'string';
+
+		switch ( $type ) {
+			case 'integer':
+				return absint( $value );
+			case 'number':
+				return (float) $value;
+			case 'boolean':
+				return rest_sanitize_boolean( $value );
+			case 'array':
+			case 'object':
+				return is_array( $value ) ? map_deep( $value, 'sanitize_text_field' ) : array();
+			default:
+				return sanitize_text_field( is_scalar( $value ) ? (string) $value : '' );
 		}
 	}
 
@@ -366,6 +497,18 @@ class Meta {
 		$value = sanitize_key( (string) $value );
 
 		return in_array( $value, array( 'instant', 'end', 'none' ), true ) ? $value : 'end';
+	}
+
+	/**
+	 * Sanitizes the quiz grade method (which attempts make the grade).
+	 *
+	 * @param mixed $value Value.
+	 * @return string
+	 */
+	public static function sanitize_grade_method( $value ) {
+		$value = sanitize_key( (string) $value );
+
+		return in_array( $value, array( 'highest', 'average', 'first', 'last' ), true ) ? $value : 'highest';
 	}
 
 	/**

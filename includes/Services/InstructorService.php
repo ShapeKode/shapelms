@@ -289,13 +289,13 @@ class InstructorService {
 		} else {
 			// Anyone with an instructor status (pending, rejected, blocked lose or never had the role)
 			// or the role itself. WP_User_Query ANDs role and meta, so the union is built by id.
-			$with_role   = get_users(
+			$with_role       = get_users(
 				array(
 					'role__in' => array( Capabilities::INSTRUCTOR, 'administrator' ),
 					'fields'   => 'ID',
 				)
 			);
-			$with_status = get_users(
+			$with_status     = get_users(
 				array(
 					'meta_key' => self::META_STATUS, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 					'fields'   => 'ID',

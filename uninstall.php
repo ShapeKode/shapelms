@@ -8,6 +8,10 @@
  * @package ShapeLMS
  */
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
@@ -27,9 +31,9 @@ function shapelms_uninstall_site() {
 	}
 
 	// Custom tables.
-	foreach ( array( 'enrollments', 'progress', 'quiz_attempts', 'attempt_answers', 'orders', 'order_items', 'activity_log' ) as $table ) {
-		$table_name = esc_sql( $wpdb->prefix . 'shapelms_' . $table );
-		$wpdb->query( "DROP TABLE IF EXISTS {$table_name}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- fixed, escaped table names.
+	foreach ( array( 'enrollments', 'progress', 'quiz_attempts', 'attempt_answers', 'orders', 'order_items', 'coupons', 'activity_log' ) as $table ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- removes the plugin's own tables on uninstall.
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . 'shapelms_' . $table ) );
 	}
 
 	// Pages created by the setup wizard.
@@ -71,7 +75,18 @@ function shapelms_uninstall_site() {
 
 	// Taxonomy terms.
 	foreach ( array( 'shapelms_course_category', 'shapelms_course_tag' ) as $taxonomy ) {
-		$term_ids = $wpdb->get_col( $wpdb->prepare( "SELECT term_id FROM {$wpdb->term_taxonomy} WHERE taxonomy = %s", $taxonomy ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// The plugin is not loaded during uninstall, so wp_delete_term() would refuse an unknown taxonomy.
+		if ( ! taxonomy_exists( $taxonomy ) ) {
+			register_taxonomy(
+				$taxonomy,
+				array(),
+				array(
+					'public'  => false,
+					'rewrite' => false,
+				)
+			);
+		}
+		$term_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT term_id FROM %i WHERE taxonomy = %s', $wpdb->term_taxonomy, $taxonomy ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		foreach ( (array) $term_ids as $term_id ) {
 			wp_delete_term( (int) $term_id, $taxonomy );
 		}
@@ -81,12 +96,19 @@ function shapelms_uninstall_site() {
 	delete_post_meta_by_key( '_shapelms_course_id' );
 
 	// Options.
-	foreach ( array( 'shapelms_settings', 'shapelms_modules', 'shapelms_db_version', 'shapelms_version', 'shapelms_pages', 'shapelms_setup_complete', 'shapelms_theme_css_version', 'shapelms_paypal_webhook_id', 'shapelms_caps_version', 'shapelms_woo_products_backfilled' ) as $option ) {
+	foreach ( array( 'shapelms_settings', 'shapelms_modules', 'shapelms_db_version', 'shapelms_version', 'shapelms_pages', 'shapelms_setup_complete', 'shapelms_theme_css_version', 'shapelms_paypal_webhook_id', 'shapelms_caps_version', 'shapelms_rewrite_version', 'shapelms_woo_products_backfilled', 'shapelms_old_slugs', 'shapelms_protected_dir', 'shapelms_protected_backfilled' ) as $option ) {
 		delete_option( $option );
 	}
 
 	// Transients.
-	$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '\_transient\_shapelms\_%' OR option_name LIKE '\_transient\_timeout\_shapelms\_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- literal pattern, no user input.
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- no core API deletes transients by prefix.
+	$wpdb->query(
+		$wpdb->prepare(
+			"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+			$wpdb->esc_like( '_transient_shapelms_' ) . '%',
+			$wpdb->esc_like( '_transient_timeout_shapelms_' ) . '%'
+		)
+	);
 
 	// User meta.
 	foreach ( array( 'shapelms_wishlist', 'shapelms_cart', 'shapelms_billing', 'shapelms_bio', 'shapelms_headline', 'shapelms_social', 'shapelms_instructor_status' ) as $meta_key ) {

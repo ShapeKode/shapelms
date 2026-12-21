@@ -164,23 +164,49 @@ class Curriculum {
 		$course_id = (int) $course_id;
 		$cache_key = $course_id . ( $include_drafts ? ':all' : ':pub' );
 
-		if ( isset( self::$trees[ $cache_key ] ) ) {
-			return self::$trees[ $cache_key ];
+		if ( ! isset( self::$trees[ $cache_key ] ) ) {
+			self::prime( array( $course_id ), $include_drafts );
+		}
+
+		return self::$trees[ $cache_key ];
+	}
+
+	/**
+	 * Loads the curriculum trees of several courses with two queries in all, so a grid of
+	 * course cards does not query each course on its own.
+	 *
+	 * @param int[] $course_ids     Course ids.
+	 * @param bool  $include_drafts Include non-published items.
+	 * @return void
+	 */
+	public static function prime( array $course_ids, $include_drafts = false ) {
+		$suffix     = $include_drafts ? ':all' : ':pub';
+		$course_ids = array_values(
+			array_filter(
+				array_unique( array_map( 'intval', $course_ids ) ),
+				static function ( $id ) use ( $suffix ) {
+					return $id > 0 && ! isset( self::$trees[ $id . $suffix ] );
+				}
+			)
+		);
+
+		if ( ! $course_ids ) {
+			return;
 		}
 
 		$status = $include_drafts ? array( 'publish', 'draft', 'pending', 'private' ) : array( 'publish' );
 
 		$topics = get_posts(
 			array(
-				'post_type'     => PostTypes::TOPIC,
-				'post_parent'   => $course_id,
-				'post_status'   => $status,
-				'numberposts'   => -1,
-				'orderby'       => array(
+				'post_type'       => PostTypes::TOPIC,
+				'post_parent__in' => $course_ids,
+				'post_status'     => $status,
+				'numberposts'     => -1,
+				'orderby'         => array(
 					'menu_order' => 'ASC',
 					'ID'         => 'ASC',
 				),
-				'no_found_rows' => true,
+				'no_found_rows'   => true,
 			)
 		);
 
@@ -208,9 +234,9 @@ class Curriculum {
 			$by_topic[ (int) $item->post_parent ][] = self::item_to_array( $item );
 		}
 
-		$tree = array();
+		$trees = array_fill_keys( $course_ids, array() );
 		foreach ( $topics as $topic ) {
-			$tree[] = array(
+			$trees[ (int) $topic->post_parent ][] = array(
 				'id'      => (int) $topic->ID,
 				'title'   => $topic->post_title,
 				'summary' => $topic->post_content,
@@ -219,9 +245,9 @@ class Curriculum {
 			);
 		}
 
-		self::$trees[ $cache_key ] = $tree;
-
-		return $tree;
+		foreach ( $trees as $course_id => $tree ) {
+			self::$trees[ $course_id . $suffix ] = $tree;
+		}
 	}
 
 	/**

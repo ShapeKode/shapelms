@@ -101,6 +101,18 @@ class EnrollmentsController extends RestController {
 		);
 
 		$this->route(
+			'/(?P<course_id>\d+)/retake',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'retake' ),
+				'permission_callback' => array( $this, 'allow_logged_in' ),
+				'args'                => array(
+					'course_id' => $this->id_arg(),
+				),
+			)
+		);
+
+		$this->route(
 			'/(?P<course_id>\d+)/(?P<user_id>\d+)/reset',
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
@@ -193,5 +205,17 @@ class EnrollmentsController extends RestController {
 		return array(
 			'reset' => $this->enrollment->reset_progress( (int) $request->get_param( 'user_id' ), (int) $request->get_param( 'course_id' ) ),
 		);
+	}
+
+	/**
+	 * Course retake by the current user: a completed course starts over.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{retaken: bool}|\WP_Error
+	 */
+	public function retake( WP_REST_Request $request ) {
+		$done = $this->enrollment->retake( get_current_user_id(), (int) $request->get_param( 'course_id' ) );
+
+		return is_wp_error( $done ) ? $done : array( 'retaken' => true );
 	}
 }

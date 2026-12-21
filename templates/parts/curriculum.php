@@ -5,6 +5,7 @@
  * @var array $args { course }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -56,7 +57,7 @@ $shapelms_reader     = ! $shapelms_can_access && \ShapeLMS\Services\CourseServic
 						<span class="shapelms-curriculum__icon" aria-hidden="true"></span>
 						<?php if ( $shapelms_modal ) : ?>
 							<button type="button" class="shapelms-curriculum__preview" data-shapelms-video="shapelms-preview-<?php echo esc_attr( (string) $shapelms_item['id'] ); ?>" data-shapelms-video-title="<?php echo esc_attr( $shapelms_item['title'] ); ?>" data-shapelms-video-link="<?php echo esc_url( $shapelms_item['url'] ); ?>"><?php echo esc_html( $shapelms_item['title'] ); ?></button>
-							<template id="shapelms-preview-<?php echo esc_attr( (string) $shapelms_item['id'] ); ?>"><?php echo $shapelms_modal; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iframe built with esc_url/esc_attr, wp_video_shortcode, or kses-sanitized embed. ?></template>
+							<template id="shapelms-preview-<?php echo esc_attr( (string) $shapelms_item['id'] ); ?>"><?php echo wp_kses( $shapelms_modal, \ShapeLMS\Frontend\VideoEmbed::allowed_html() ); ?></template>
 						<?php elseif ( $shapelms_open ) : ?>
 							<a href="<?php echo esc_url( $shapelms_item['url'] ); ?>"><?php echo esc_html( $shapelms_item['title'] ); ?></a>
 						<?php else : ?>

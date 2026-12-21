@@ -3,6 +3,7 @@
  * Cart page (rendered by the shapelms/cart block).
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -28,7 +29,7 @@ foreach ( $shapelms_ids as $shapelms_id ) {
 	$shapelms_total    += $shapelms_course['pricing']['current'];
 }
 ?>
-<div class="shapelms-checkout shapelms-cart" id="shapelms-cart" <?php echo \ShapeLMS\Frontend\Frontend::data_attributes(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method. ?>>
+<div class="shapelms-checkout shapelms-cart" id="shapelms-cart" <?php \ShapeLMS\Frontend\Frontend::print_data_attributes(); ?>>
 	<div class="shapelms-checkout__main">
 		<?php if ( ! $shapelms_courses ) : ?>
 			<p class="shapelms-notice"><?php esc_html_e( 'Your cart is empty.', 'shapelms' ); ?> <a href="<?php echo esc_url( (string) get_post_type_archive_link( \ShapeLMS\Content\PostTypes::COURSE ) ); ?>"><?php esc_html_e( 'Browse courses', 'shapelms' ); ?></a></p>

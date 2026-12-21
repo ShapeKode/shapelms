@@ -19,3 +19,23 @@
 	margin-left: -12px;
 	margin-right: -12px;
 }
+
+/* "Get Pro" upgrade link, shown only while ShapeLMS Pro is not installed. */
+#adminmenu .wp-submenu li.shapelms-menu-get-pro a,
+#adminmenu .wp-submenu li.shapelms-menu-get-pro a:hover,
+#adminmenu .wp-submenu li.shapelms-menu-get-pro a:focus {
+	color: #f0b849;
+	font-weight: 600;
+}
+
+/* "Overview" (Free vs Pro) link, highlighted so it stands out in the menu. */
+#adminmenu .wp-submenu li.shapelms-menu-overview a,
+#adminmenu .wp-submenu li.shapelms-menu-overview a:hover,
+#adminmenu .wp-submenu li.shapelms-menu-overview a:focus {
+	color: #4ade80;
+	font-weight: 600;
+}
+
+#adminmenu .wp-submenu li.shapelms-menu-overview.current a {
+	color: #86efac;
+}

@@ -179,7 +179,60 @@ function ImportExport( { config } ) {
 	);
 }
 
-function Status( { status } ) {
+const PAGE_STATES = {
+	not_set: __( 'Page not set', 'shapelms' ),
+	deleted: __( 'Page deleted', 'shapelms' ),
+	trash: __( 'Page is in the trash', 'shapelms' ),
+	not_published: __( 'Page is not published', 'shapelms' ),
+};
+
+function PagesCard( { status, setStatus } ) {
+	const [ busy, setBusy ] = useState( false );
+	const pages = Object.entries( status.pages );
+	const broken = pages.filter( ( [ , page ] ) => page.needed && page.state !== 'ok' ).length;
+
+	const regenerate = () => {
+		setBusy( true );
+		post( 'tools/pages' )
+			.then( ( res ) => {
+				setStatus( res.status );
+				success( res.restored.length
+					? sprintf( /* translators: %d: number of pages */ _n( '%d page restored.', '%d pages restored.', res.restored.length, 'shapelms' ), res.restored.length )
+					: __( 'All pages are already in place.', 'shapelms' ) );
+			} )
+			.catch( ( e ) => notifyError( errorMessage( e ) ) )
+			.finally( () => setBusy( false ) );
+	};
+
+	return (
+		<Card title={ __( 'Pages', 'shapelms' ) }>
+			<table className="shapelms-admin-table shapelms-admin-table--kv"><tbody>
+				{ pages.map( ( [ key, page ] ) => {
+					let value;
+					if ( page.state === 'ok' ) {
+						value = <a href={ page.url } target="_blank" rel="noreferrer">{ page.url }</a>;
+					} else if ( ! page.needed ) {
+						value = <Badge>{ __( 'Not needed while "Buy Now" is on', 'shapelms' ) }</Badge>;
+					} else {
+						value = <Badge tone="warning">{ PAGE_STATES[ page.state ] || __( 'Missing', 'shapelms' ) }</Badge>;
+					}
+					return (
+						<tr key={ key }>
+							<th>{ page.edit_url ? <a href={ page.edit_url }>{ page.title }</a> : page.title }</th>
+							<td>{ value }</td>
+						</tr>
+					);
+				} ) }
+			</tbody></table>
+			<div className="shapelms-modal-actions shapelms-modal-actions--left">
+				<Button variant={ broken ? 'primary' : 'secondary' } isBusy={ busy } disabled={ busy } onClick={ regenerate }>{ __( 'Re-generate missing pages', 'shapelms' ) }</Button>
+			</div>
+			<p className="shapelms-muted">{ __( 'Brings back pages that were deleted, moved to the trash or unpublished. Pages that are already set up are not replaced.', 'shapelms' ) }</p>
+		</Card>
+	);
+}
+
+function Status( { status, setStatus } ) {
 	const rows = [
 		[ __( 'Plugin version', 'shapelms' ), status.version ],
 		[ __( 'Database version', 'shapelms' ), status.db_version ],
@@ -194,13 +247,7 @@ function Status( { status } ) {
 			<Card title={ __( 'System', 'shapelms' ) }>
 				<table className="shapelms-admin-table shapelms-admin-table--kv"><tbody>{ rows.map( ( [ k, v ] ) => <tr key={ k }><th>{ k }</th><td>{ v }</td></tr> ) }</tbody></table>
 			</Card>
-			<Card title={ __( 'Pages', 'shapelms' ) }>
-				<table className="shapelms-admin-table shapelms-admin-table--kv"><tbody>
-					{ Object.entries( status.pages ).map( ( [ key, page ] ) => (
-						<tr key={ key }><th>{ key.replace( '_', ' ' ) }</th><td>{ page.exists ? <a href={ page.url } target="_blank" rel="noreferrer">{ page.url }</a> : <Badge tone="warning">{ __( 'Missing', 'shapelms' ) }</Badge> }</td></tr>
-					) ) }
-				</tbody></table>
-			</Card>
+			<PagesCard status={ status } setStatus={ setStatus } />
 		</div>
 	);
 }
@@ -232,7 +279,7 @@ export default function Tools( { config } ) {
 						if ( tab.name === 'import' ) {
 							return <ImportExport config={ config } />;
 						}
-						return <Status status={ status } />;
+						return <Status status={ status } setStatus={ setStatus } />;
 					} }
 				</TabPanel>
 			) }

@@ -5,6 +5,7 @@
  * @var array $args { course_id }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

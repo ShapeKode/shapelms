@@ -58,6 +58,10 @@ class Module extends AbstractModule {
 	 * @return void
 	 */
 	public function boot() {
+		// Comment feeds are built without WP_Comment_Query, so comments_clauses never reaches them.
+		// Keep Q&A out of them even while Q&A is switched off: existing threads stay in the database.
+		add_filter( 'comment_feed_where', array( $this, 'hide_from_feeds' ) );
+
 		if ( ! shapelms_get_setting( 'course', 'enable_qa', true ) ) {
 			return;
 		}
@@ -365,6 +369,18 @@ class Module extends AbstractModule {
 				'threads'   => self::threads( $course_id, $item_id ),
 			)
 		);
+	}
+
+	/**
+	 * Keeps Q&A out of the site and post comment feeds (RSS/Atom), which anyone can read.
+	 *
+	 * @param string $where WHERE clause of the feed query.
+	 * @return string
+	 */
+	public function hide_from_feeds( $where ) {
+		global $wpdb;
+
+		return $where . $wpdb->prepare( ' AND comment_type != %s', self::TYPE );
 	}
 
 	/**

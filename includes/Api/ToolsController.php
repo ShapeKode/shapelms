@@ -84,6 +84,15 @@ class ToolsController extends RestController {
 		);
 
 		$this->route(
+			'/pages',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'regenerate_pages' ),
+				'permission_callback' => array( $this, 'allow_manager' ),
+			)
+		);
+
+		$this->route(
 			'/export',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
@@ -138,12 +147,18 @@ class ToolsController extends RestController {
 	 */
 	public function status() {
 		$pages = array();
-		foreach ( array_keys( Pages::definitions() ) as $key ) {
+		foreach ( Pages::definitions() as $key => $definition ) {
 			$id            = Pages::get_id( $key );
+			$state         = Pages::state( $key );
+			$known         = 'not_set' !== $state && 'deleted' !== $state;
 			$pages[ $key ] = array(
-				'id'     => $id,
-				'exists' => $id > 0 && 'publish' === get_post_status( $id ),
-				'url'    => $id ? get_permalink( $id ) : '',
+				'id'       => $known ? $id : 0,
+				'title'    => $definition['title'],
+				'state'    => $state,
+				'exists'   => 'ok' === $state,
+				'needed'   => Pages::is_needed( $key ),
+				'url'      => 'ok' === $state ? (string) get_permalink( $id ) : '',
+				'edit_url' => $known ? (string) get_edit_post_link( $id, 'raw' ) : '',
 			);
 		}
 
@@ -158,6 +173,20 @@ class ToolsController extends RestController {
 			'action_scheduler' => function_exists( 'as_enqueue_async_action' ),
 			'permalinks'       => (bool) get_option( 'permalink_structure' ),
 			'courses'          => (int) wp_count_posts( \ShapeLMS\Content\PostTypes::COURSE )->publish,
+		);
+	}
+
+	/**
+	 * Brings back missing LMS pages; pages that work are not touched.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function regenerate_pages() {
+		$restored = Pages::regenerate();
+
+		return array(
+			'restored' => $restored,
+			'status'   => $this->status(),
 		);
 	}
 

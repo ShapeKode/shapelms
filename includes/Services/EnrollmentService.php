@@ -13,6 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use ShapeLMS\Core\Capabilities;
 use ShapeLMS\Core\Events;
+use ShapeLMS\Database\AttemptRepository;
 use ShapeLMS\Database\EnrollmentRepository;
 use ShapeLMS\Database\ProgressRepository;
 
@@ -406,13 +407,65 @@ class EnrollmentService {
 	}
 
 	/**
-	 * Unenrolls every student who bought through an order (refund).
+	 * Whether a student may start a course over: retakes are on in the settings, access is still
+	 * open and the course is complete.
 	 *
-	 * @param int $order_id Order id.
+	 * @param int $user_id   User id.
+	 * @param int $course_id Course id.
+	 * @return bool
+	 */
+	public function can_retake( $user_id, $course_id ) {
+		if ( ! $user_id || ! (bool) shapelms_get_setting( 'course', 'course_retake', false ) || ! $this->can_access( $user_id, $course_id ) ) {
+			return false;
+		}
+
+		$row = $this->get( $user_id, $course_id );
+
+		return $row && 'completed' === $row->status;
+	}
+
+	/**
+	 * Course retake by the student: lessons and quizzes start over. Earlier quiz attempts are
+	 * archived (instructors still see them), so attempt limits and quiz grades start fresh too.
+	 *
+	 * @param int $user_id   User id.
+	 * @param int $course_id Course id.
+	 * @return true|\WP_Error
+	 */
+	public function retake( $user_id, $course_id ) {
+		if ( ! $this->can_retake( $user_id, $course_id ) ) {
+			return new \WP_Error( 'shapelms_retake_not_allowed', __( 'This course cannot be retaken.', 'shapelms' ), array( 'status' => 403 ) );
+		}
+
+		shapelms()->get( AttemptRepository::class )->archive_for_course( $user_id, $course_id );
+		$this->reset_progress( $user_id, $course_id );
+
+		/**
+		 * Fires after a student started a completed course over.
+		 *
+		 * @param int $user_id   User id.
+		 * @param int $course_id Course id.
+		 */
+		do_action( 'shapelms_course_retaken', (int) $user_id, (int) $course_id );
+
+		return true;
+	}
+
+	/**
+	 * Unenrolls every student who bought through an order (refund). Native orders and WooCommerce
+	 * orders number their ids separately, so the enrollment source must match as well.
+	 *
+	 * @param int    $order_id Order id.
+	 * @param string $source   Enrollment source of the order (order = native checkout).
 	 * @return void
 	 */
-	public function revoke_order( $order_id ) {
-		$rows = $this->enrollments->where( array( 'order_id' => (int) $order_id ) );
+	public function revoke_order( $order_id, $source = 'order' ) {
+		$rows = $this->enrollments->where(
+			array(
+				'order_id' => (int) $order_id,
+				'source'   => sanitize_key( $source ),
+			)
+		);
 
 		foreach ( $rows as $row ) {
 			$this->unenroll( (int) $row->user_id, (int) $row->course_id );

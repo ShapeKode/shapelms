@@ -3,6 +3,7 @@
  * Shown on the Sign in / Sign up pages when the visitor is already logged in.
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

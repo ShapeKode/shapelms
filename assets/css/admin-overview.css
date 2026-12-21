@@ -1,0 +1,147 @@
+/**
+ * ShapeLMS → Overview: Free vs Pro comparison.
+ */
+
+
+.shapelms-overview__hero {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 24px;
+	margin: 20px 0;
+	padding: 28px 32px;
+	background: #fff;
+	border: 1px solid #e0e0e0;
+	border-radius: 8px;
+}
+
+.shapelms-overview__hero h1 {
+	margin: 0 0 8px;
+	padding: 0;
+	font-size: 24px;
+	font-weight: 600;
+}
+
+.shapelms-overview__hero p {
+	margin: 0;
+	max-width: 620px;
+	font-size: 14px;
+	color: #50575e;
+}
+
+.shapelms-overview__hero .button-hero {
+	flex-shrink: 0;
+}
+
+.shapelms-overview__badge {
+	flex-shrink: 0;
+	padding: 6px 14px;
+	border-radius: 999px;
+	background: #e7f6ea;
+	color: #1e7b34;
+	font-weight: 600;
+}
+
+.shapelms-overview__table {
+	width: 100%;
+	border-collapse: collapse;
+	background: #fff;
+	border: 1px solid #e0e0e0;
+	border-radius: 8px;
+	overflow: hidden;
+}
+
+.shapelms-overview__table th,
+.shapelms-overview__table td {
+	padding: 14px 20px;
+	border-bottom: 1px solid #ececec;
+	text-align: left;
+	font-size: 14px;
+}
+
+.shapelms-overview__table th + th,
+.shapelms-overview__table td + td {
+	width: 140px;
+	text-align: center;
+	border-left: 1px solid #ececec;
+}
+
+.shapelms-overview__table thead th {
+	font-size: 15px;
+	font-weight: 600;
+	background: #f6f7f7;
+}
+
+.shapelms-overview__group th {
+	padding-top: 18px;
+	background: #fbfbfb;
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: #50575e;
+}
+
+.shapelms-overview__icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	vertical-align: middle;
+}
+
+.shapelms-overview__icon svg {
+	width: 14px;
+	height: 14px;
+	fill: none;
+	stroke: #fff;
+	stroke-width: 3;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.shapelms-overview__icon.is-yes {
+	background: #4caf50;
+}
+
+.shapelms-overview__icon.is-no {
+	background: #f44336;
+}
+
+.shapelms-overview__cta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	margin: 20px 0;
+	padding: 20px 24px;
+	background: #fff;
+	border: 1px solid #e0e0e0;
+	border-radius: 8px;
+}
+
+.shapelms-overview__cta p {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 500;
+}
+
+@media (max-width: 782px) {
+	.shapelms-overview__hero,
+	.shapelms-overview__cta {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.shapelms-overview__table th,
+	.shapelms-overview__table td {
+		padding: 12px;
+	}
+
+	.shapelms-overview__table th + th,
+	.shapelms-overview__table td + td {
+		width: 64px;
+	}
+}

@@ -199,6 +199,15 @@ export default function OrderModal( { order: initial, labels, onClose, onChange 
 					{ order.items.map( ( item ) => (
 						<tr key={ item.id }><td>{ item.title }</td><td className="is-right">{ item.price_html }</td></tr>
 					) ) }
+					{ ( order.discount > 0 || order.tax > 0 ) && (
+						<tr><td>{ __( 'Subtotal', 'shapelms' ) }</td><td className="is-right">{ order.subtotal_html }</td></tr>
+					) }
+					{ order.discount > 0 && (
+						<tr><td>{ order.coupon_code ? sprintf( /* translators: %s: coupon code */ __( 'Discount (%s)', 'shapelms' ), order.coupon_code ) : __( 'Discount', 'shapelms' ) }</td><td className="is-right">−{ order.discount_html }</td></tr>
+					) }
+					{ order.tax > 0 && (
+						<tr><td>{ sprintf( order.tax_inclusive ? /* translators: %s: tax rate in percent */ __( 'Includes tax (%s%%)', 'shapelms' ) : /* translators: %s: tax rate in percent */ __( 'Tax (%s%%)', 'shapelms' ), String( order.tax_rate ) ) }</td><td className="is-right">{ order.tax_html }</td></tr>
+					) }
 					<tr><td><strong>{ __( 'Total', 'shapelms' ) }</strong></td><td className="is-right"><strong>{ order.total_html }</strong></td></tr>
 					{ order.refunded > 0 && (
 						<tr><td>{ __( 'Refunded', 'shapelms' ) }</td><td className="is-right">−{ order.refunded_html }</td></tr>

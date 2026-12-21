@@ -5,6 +5,7 @@
  * @var array $args { item: { enrollment, course }, resume }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -28,6 +29,19 @@ $shapelms_completed  = 'completed' === $shapelms_enrollment['status'];
 		<h3><a href="<?php echo esc_url( $shapelms_course['url'] ); ?>"><?php echo esc_html( $shapelms_course['title'] ); ?></a></h3>
 		<?php if ( ! empty( $shapelms_course['instructors'][0] ) ) : ?>
 			<p class="shapelms-muted"><?php echo esc_html( $shapelms_course['instructors'][0]['name'] ); ?></p>
+		<?php endif; ?>
+		<?php if ( ! empty( $shapelms_enrollment['expires_at'] ) ) : ?>
+			<p class="shapelms-muted shapelms-enrolled-card__expires">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %s: date */
+						__( 'Access until %s', 'shapelms' ),
+						(string) wp_date( (string) get_option( 'date_format' ), (int) strtotime( $shapelms_enrollment['expires_at'] . ' UTC' ) )
+					)
+				);
+				?>
+			</p>
 		<?php endif; ?>
 		<div class="shapelms-progress" role="progressbar" aria-valuenow="<?php echo esc_attr( (string) $shapelms_enrollment['progress'] ); ?>" aria-valuemin="0" aria-valuemax="100">
 			<span class="shapelms-progress__bar" data-percent="<?php echo esc_attr( (string) $shapelms_enrollment['progress'] ); ?>"></span>

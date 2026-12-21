@@ -29,6 +29,32 @@ class Capabilities {
 	public function register() {
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
 		add_filter( 'post_password_required', array( $this, 'skip_password_with_access' ), 10, 2 );
+		add_filter( 'gettext_with_context_default', array( $this, 'translate_role_name' ), 10, 3 );
+	}
+
+	/**
+	 * Translates the Instructor and Student role names where WordPress shows them. Core passes
+	 * role names through translate_user_role() with the "default" text domain.
+	 *
+	 * @param string $translation Translation.
+	 * @param string $text        Original text.
+	 * @param string $context     Context.
+	 * @return string
+	 */
+	public function translate_role_name( $translation, $text, $context ) {
+		if ( 'User role' !== $context ) {
+			return $translation;
+		}
+
+		if ( 'Instructor' === $text ) {
+			return _x( 'Instructor', 'User role', 'shapelms' );
+		}
+
+		if ( 'Student' === $text ) {
+			return _x( 'Student', 'User role', 'shapelms' );
+		}
+
+		return $translation;
 	}
 
 	/**
@@ -101,8 +127,10 @@ class Capabilities {
 	 * @return void
 	 */
 	public function add_caps() {
-		add_role( self::INSTRUCTOR, __( 'Instructor', 'shapelms' ), array( 'read' => true ) );
-		add_role( self::STUDENT, __( 'Student', 'shapelms' ), array( 'read' => true ) );
+		// Stored in English: this can run before init (activation), when translating is too early.
+		// translate_role_name() translates them wherever WordPress shows role names.
+		add_role( self::INSTRUCTOR, 'Instructor', array( 'read' => true ) );
+		add_role( self::STUDENT, 'Student', array( 'read' => true ) );
 
 		foreach ( self::role_caps() as $role_name => $caps ) {
 			$role = get_role( $role_name );
@@ -142,6 +170,13 @@ class Capabilities {
 			if ( 'read_post' === $cap && 'private' === $post->post_status && 'shapelms_course' === $post->post_type
 				&& shapelms()->get( \ShapeLMS\Services\EnrollmentService::class )->can_access( (int) $user_id, (int) $post->ID ) ) {
 				return array( 'read' );
+			}
+
+			// Trashing, restoring or deleting a whole course is for a manager, or for its author when the
+			// "instructors can trash" setting is on. Co-instructors never can.
+			if ( 'delete_post' === $cap && 'shapelms_course' === $post->post_type && ! user_can( $user_id, self::MANAGE )
+				&& ( (int) $post->post_author !== (int) $user_id || ! shapelms_get_setting( 'instructor', 'can_delete', true ) ) ) {
+				return array( 'do_not_allow' );
 			}
 
 			$cap = 'shapelms_edit_course';

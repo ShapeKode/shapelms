@@ -1,6 +1,6 @@
 {
   "name": "shapelms",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "description": "ShapeLMS - a fast, modern learning management system for WordPress.",
   "private": true,
   "license": "GPL-2.0-or-later",
@@ -10,8 +10,8 @@
     "lint:js": "wp-scripts lint-js src",
     "lint:css": "wp-scripts lint-style src",
     "format": "wp-scripts format src",
-    "makepot": "wp i18n make-pot . languages/shapelms.pot --exclude=node_modules,vendor,tests,assets/build,dist",
-    "plugin-zip": "npm run build && npm run makepot && rm -rf dist && mkdir -p dist/shapelms && rsync -a --exclude-from=.distignore --exclude=dist ./ dist/shapelms/ && cd dist && zip -qr shapelms.zip shapelms && rm -rf shapelms && echo 'Built dist/shapelms.zip'"
+    "makepot": "wp i18n make-pot . languages/shapelms.pot --exclude=node_modules,vendor,tests,src,dist",
+    "plugin-zip": "npm run build && npm run makepot && rm -rf dist && mkdir -p dist/shapelms && rsync -a --exclude=dist --exclude=node_modules --exclude=vendor --exclude=.git --exclude=tests $([ -f .distignore ] && echo --exclude-from=.distignore) ./ dist/shapelms/ && cd dist && zip -qr shapelms.zip shapelms && rm -rf shapelms && echo 'Built dist/shapelms.zip'"
   },
   "devDependencies": {
     "@wordpress/scripts": "^30.0.0",

@@ -5,6 +5,7 @@
  * @var array $args { quiz_id, enrolled }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -28,6 +29,12 @@ $shapelms_running  = $shapelms_enrolled && shapelms()->get( \ShapeLMS\Services\Q
 			<li><span><?php esc_html_e( 'Pass mark', 'shapelms' ); ?></span><strong><?php echo esc_html( $shapelms_settings['pass_mark'] . '%' ); ?></strong></li>
 			<li><span><?php esc_html_e( 'Time limit', 'shapelms' ); ?></span><strong><?php echo $shapelms_settings['time_limit'] ? esc_html( sprintf( /* translators: %d: minutes */ _n( '%d minute', '%d minutes', $shapelms_settings['time_limit'], 'shapelms' ), $shapelms_settings['time_limit'] ) ) : esc_html__( 'None', 'shapelms' ); ?></strong></li>
 			<li><span><?php esc_html_e( 'Attempts', 'shapelms' ); ?></span><strong data-shapelms-quiz-attempts><?php echo $shapelms_settings['attempts_allowed'] ? esc_html( (string) $shapelms_settings['attempts_allowed'] ) : esc_html__( 'Unlimited', 'shapelms' ); ?></strong></li>
+			<?php if ( 1 !== $shapelms_settings['attempts_allowed'] && 'highest' !== $shapelms_settings['grade_method'] ) : ?>
+				<li><span><?php esc_html_e( 'Grade', 'shapelms' ); ?></span><strong><?php echo esc_html( \ShapeLMS\Services\QuizService::grade_methods()[ $shapelms_settings['grade_method'] ] ); ?></strong></li>
+			<?php endif; ?>
+			<?php if ( $shapelms_settings['negative_marking'] > 0 ) : ?>
+				<li><span><?php esc_html_e( 'Wrong answer', 'shapelms' ); ?></span><strong><?php echo esc_html( sprintf( /* translators: %d: percent of the question's points */ __( '−%d%% of its points', 'shapelms' ), $shapelms_settings['negative_marking'] ) ); ?></strong></li>
+			<?php endif; ?>
 		</ul>
 
 		<?php if ( ! $shapelms_enrolled ) : ?>

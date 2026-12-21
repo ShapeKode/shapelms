@@ -32,6 +32,45 @@ class Auth {
 	const TRANSIENT = 'shapelms_auth_';
 
 	/**
+	 * HTML pattern for new passwords: no whitespace, no "<", no "%" followed by two hex digits.
+	 *
+	 * Passwords are read with sanitize_text_field(), which would silently change exactly these,
+	 * so the browser refuses them before the form is sent (as LearnPress does for spaces).
+	 */
+	const PASSWORD_PATTERN = '(?!.*%[0-9A-Fa-f]{2})[^\s<]+';
+
+	/**
+	 * Why a new password cannot be used, or '' when it is fine.
+	 *
+	 * Runs on the sanitized value. Whitespace survives sanitizing (collapsed to one space)
+	 * and a lone "<" becomes "&lt;", so both are still visible here.
+	 *
+	 * @param string $password Sanitized password.
+	 * @return string Error message.
+	 */
+	public static function password_error( $password ) {
+		$password = (string) $password;
+
+		if ( strlen( $password ) < 8 ) {
+			return __( 'Password must be at least 8 characters.', 'shapelms' );
+		}
+		if ( preg_match( '/\s/', $password ) || false !== strpos( $password, '&lt;' ) ) {
+			return self::password_hint();
+		}
+
+		return '';
+	}
+
+	/**
+	 * The rule for new passwords, shown under the field and as its error.
+	 *
+	 * @return string
+	 */
+	public static function password_hint() {
+		return __( 'Use at least 8 characters, with no spaces and no "<" character.', 'shapelms' );
+	}
+
+	/**
 	 * Hooks.
 	 *
 	 * @return void
@@ -177,28 +216,26 @@ class Auth {
 
 		nocache_headers();
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only; the reset key is verified with check_password_reset_key().
-		if ( isset( $_GET['redirect_to'] ) && ! is_user_logged_in() ) {
+		$redirect_to = shapelms_query_url( 'redirect_to' );
+		if ( $redirect_to && ! is_user_logged_in() ) {
 			// Keep the destination even if the visitor switches to Sign up or comes back later.
-			self::remember_return( esc_url_raw( wp_unslash( $_GET['redirect_to'] ) ) );
+			self::remember_return( $redirect_to );
 		}
 
-		$step = isset( $_GET['step'] ) ? sanitize_key( wp_unslash( $_GET['step'] ) ) : '';
-
-		if ( 'reset' !== $step ) {
+		if ( 'reset' !== shapelms_query_key( 'step' ) ) {
 			return;
 		}
 
 		header( 'Referrer-Policy: no-referrer' );
 
-		if ( isset( $_GET['key'], $_GET['login'] ) ) {
-			$login = sanitize_text_field( wp_unslash( $_GET['login'] ) );
-			$key   = sanitize_text_field( wp_unslash( $_GET['key'] ) );
+		// The link from the reset email. The key is checked with check_password_reset_key() when used.
+		$login = shapelms_query_arg( 'login' );
+		$key   = shapelms_query_arg( 'key' );
+		if ( '' !== $login && '' !== $key ) {
 			self::set_cookie( self::reset_cookie_name(), $login . ':' . $key, 0 );
 			wp_safe_redirect( self::reset_step_url() );
 			exit;
 		}
-		// phpcs:enable
 	}
 
 	/**
@@ -254,17 +291,27 @@ class Auth {
 	 * @return void
 	 */
 	public function handle() {
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- routing only; every handler verifies its own nonce first.
-		if ( isset( $_POST['shapelms_login'] ) ) {
-			$this->handle_login();
-		} elseif ( isset( $_POST['shapelms_student_register'] ) ) {
-			$this->handle_register();
-		} elseif ( isset( $_POST['shapelms_lostpassword'] ) ) {
-			$this->handle_lostpassword();
-		} elseif ( isset( $_POST['shapelms_resetpass'] ) ) {
-			$this->handle_reset();
-		}
-		// phpcs:enable
+		// Each handler returns at once unless its own form was posted, and verifies its nonce first.
+		$this->handle_login();
+		$this->handle_register();
+		$this->handle_lostpassword();
+		$this->handle_reset();
+	}
+
+	/**
+	 * Destination posted with the sign in / sign up form (set after its nonce is verified).
+	 *
+	 * @var string
+	 */
+	private $requested_redirect = '';
+
+	/**
+	 * Fails a request whose nonce does not verify.
+	 *
+	 * @return void
+	 */
+	private function nonce_failed() {
+		wp_die( esc_html__( 'Security check failed. Please try again.', 'shapelms' ) );
 	}
 
 	/**
@@ -273,9 +320,8 @@ class Auth {
 	 * @return string
 	 */
 	private function redirect_target() {
-		$fallback = Pages::get_url( 'dashboard' );
-		// phpcs:ignore WordPress.Security.NonceVerification -- only used as a redirect target and validated with wp_validate_redirect().
-		$requested = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
+		$fallback  = Pages::get_url( 'dashboard' );
+		$requested = $this->requested_redirect;
 
 		if ( ! $requested ) {
 			// The page the visitor was on when they were sent to sign in (Buy now, Enroll, a locked lesson, checkout).
@@ -358,8 +404,15 @@ class Auth {
 	 * @return void
 	 */
 	private function handle_login() {
-		$this->verify( 'shapelms_login' );
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify() above.
+		if ( ! isset( $_POST['shapelms_login'] ) ) {
+			return;
+		}
+
+		if ( ! isset( $_POST['shapelms_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['shapelms_nonce'] ) ), 'shapelms_login' ) ) {
+			$this->nonce_failed();
+		}
+
+		$this->requested_redirect = isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : shapelms_query_url( 'redirect_to' );
 
 		if ( is_user_logged_in() ) {
 			wp_safe_redirect( $this->redirect_target() );
@@ -367,7 +420,7 @@ class Auth {
 		}
 
 		$login = isset( $_POST['log'] ) ? sanitize_text_field( wp_unslash( $_POST['log'] ) ) : '';
-		$pass  = isset( $_POST['pwd'] ) ? (string) wp_unslash( $_POST['pwd'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- passwords are not sanitized.
+		$pass  = isset( $_POST['pwd'] ) ? sanitize_text_field( wp_unslash( $_POST['pwd'] ) ) : '';
 
 		// Brute-force guard: failed attempts per visitor IP and per account.
 		$ip_bucket   = 'login_ip_' . self::ip_hash();
@@ -407,7 +460,6 @@ class Auth {
 		wp_set_current_user( $user->ID );
 		wp_safe_redirect( self::finish_enroll( $user->ID, $this->redirect_target() ) );
 		exit;
-		// phpcs:enable
 	}
 
 	/**
@@ -416,8 +468,15 @@ class Auth {
 	 * @return void
 	 */
 	private function handle_register() {
-		$this->verify( 'shapelms_student_register' );
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify() above.
+		if ( ! isset( $_POST['shapelms_student_register'] ) ) {
+			return;
+		}
+
+		if ( ! isset( $_POST['shapelms_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['shapelms_nonce'] ) ), 'shapelms_student_register' ) ) {
+			$this->nonce_failed();
+		}
+
+		$this->requested_redirect = isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : shapelms_query_url( 'redirect_to' );
 
 		if ( is_user_logged_in() ) {
 			wp_safe_redirect( $this->redirect_target() );
@@ -444,8 +503,8 @@ class Auth {
 
 		$username = isset( $_POST['username'] ) ? sanitize_user( wp_unslash( $_POST['username'] ), true ) : '';
 		$email    = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
-		$password = isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- passwords are not sanitized.
-		$confirm  = isset( $_POST['password_confirm'] ) ? (string) wp_unslash( $_POST['password_confirm'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- passwords are not sanitized.
+		$password = isset( $_POST['password'] ) ? sanitize_text_field( wp_unslash( $_POST['password'] ) ) : '';
+		$confirm  = isset( $_POST['password_confirm'] ) ? sanitize_text_field( wp_unslash( $_POST['password_confirm'] ) ) : '';
 
 		$result = self::create_student( $username, $email, $password, $confirm );
 
@@ -465,7 +524,6 @@ class Auth {
 
 		wp_safe_redirect( add_query_arg( 'signup', '1', self::finish_enroll( $result, $this->redirect_target() ) ) );
 		exit;
-		// phpcs:enable
 	}
 
 	/**
@@ -474,8 +532,13 @@ class Auth {
 	 * @return void
 	 */
 	private function handle_lostpassword() {
-		$this->verify( 'shapelms_lostpassword' );
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify() above.
+		if ( ! isset( $_POST['shapelms_lostpassword'] ) ) {
+			return;
+		}
+
+		if ( ! isset( $_POST['shapelms_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['shapelms_nonce'] ) ), 'shapelms_lostpassword' ) ) {
+			$this->nonce_failed();
+		}
 
 		$login = isset( $_POST['user_login'] ) ? sanitize_text_field( wp_unslash( $_POST['user_login'] ) ) : '';
 
@@ -523,7 +586,6 @@ class Auth {
 		}
 
 		$this->back( shapelms_lostpassword_url(), array( 'checkemail' => 'confirm' ) );
-		// phpcs:enable
 	}
 
 	/**
@@ -532,14 +594,19 @@ class Auth {
 	 * @return void
 	 */
 	private function handle_reset() {
-		$this->verify( 'shapelms_resetpass' );
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce verified in verify() above.
+		if ( ! isset( $_POST['shapelms_resetpass'] ) ) {
+			return;
+		}
+
+		if ( ! isset( $_POST['shapelms_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['shapelms_nonce'] ) ), 'shapelms_resetpass' ) ) {
+			$this->nonce_failed();
+		}
 
 		$cookie = self::reset_from_cookie();
 		$key    = $cookie['key'];
 		$login  = $cookie['login'];
-		$pass1  = isset( $_POST['pass1'] ) ? (string) wp_unslash( $_POST['pass1'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- passwords are not sanitized.
-		$pass2  = isset( $_POST['pass2'] ) ? (string) wp_unslash( $_POST['pass2'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- passwords are not sanitized.
+		$pass1  = isset( $_POST['pass1'] ) ? sanitize_text_field( wp_unslash( $_POST['pass1'] ) ) : '';
+		$pass2  = isset( $_POST['pass2'] ) ? sanitize_text_field( wp_unslash( $_POST['pass2'] ) ) : '';
 
 		$user = check_password_reset_key( $key, $login );
 
@@ -549,9 +616,10 @@ class Auth {
 			$this->back( shapelms_lostpassword_url() );
 		}
 
-		$errors = array();
-		if ( strlen( $pass1 ) < 8 ) {
-			$errors[] = __( 'Password must be at least 8 characters.', 'shapelms' );
+		$errors         = array();
+		$password_error = self::password_error( $pass1 );
+		if ( '' !== $password_error ) {
+			$errors[] = $password_error;
 		} elseif ( $pass1 !== $pass2 ) {
 			$errors[] = __( 'The passwords do not match.', 'shapelms' );
 		}
@@ -570,7 +638,6 @@ class Auth {
 		self::set_cookie( self::reset_cookie_name(), ' ', time() - YEAR_IN_SECONDS );
 
 		$this->back( shapelms_login_url(), array( 'reset' => '1' ) );
-		// phpcs:enable
 	}
 
 	/**
@@ -598,8 +665,9 @@ class Auth {
 		} elseif ( email_exists( $email ) ) {
 			$errors->add( 'email', __( 'An account with this email already exists. Please sign in instead.', 'shapelms' ) );
 		}
-		if ( strlen( (string) $password ) < 8 ) {
-			$errors->add( 'password', __( 'Password must be at least 8 characters.', 'shapelms' ) );
+		$password_error = self::password_error( $password );
+		if ( '' !== $password_error ) {
+			$errors->add( 'password', $password_error );
 		} elseif ( null !== $confirm && $confirm !== $password ) {
 			$errors->add( 'password_confirm', __( 'The passwords do not match.', 'shapelms' ) );
 		}
@@ -656,20 +724,33 @@ class Auth {
 	 * @return string
 	 */
 	public static function render( $view ) {
+		ob_start();
+		self::output( $view );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Prints an auth view. The templates escape everything they print.
+	 *
+	 * @param string $view login|register.
+	 * @return void
+	 */
+	public static function output( $view ) {
 		if ( is_user_logged_in() ) {
-			return shapelms_get_template( 'auth/logged-in.php', array(), false );
+			shapelms_get_template( 'auth/logged-in.php' );
+			return;
 		}
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only view selection and status flags.
-		$step = isset( $_GET['step'] ) ? sanitize_key( wp_unslash( $_GET['step'] ) ) : '';
+		// Read-only: which view to show and the status flags set by our own redirects.
+		$step = shapelms_query_key( 'step' );
 		$args = array(
-			'redirect_to' => isset( $_GET['redirect_to'] ) ? esc_url_raw( wp_unslash( $_GET['redirect_to'] ) ) : '',
+			'redirect_to' => shapelms_query_url( 'redirect_to' ),
 			'attempt'     => self::last_attempt(),
 			'flags'       => array(
-				'login'      => isset( $_GET['login'] ) ? sanitize_key( wp_unslash( $_GET['login'] ) ) : '',
-				'signup'     => isset( $_GET['signup'] ) ? sanitize_key( wp_unslash( $_GET['signup'] ) ) : '',
-				'checkemail' => isset( $_GET['checkemail'] ) ? sanitize_key( wp_unslash( $_GET['checkemail'] ) ) : '',
-				'reset'      => isset( $_GET['reset'] ) ? sanitize_key( wp_unslash( $_GET['reset'] ) ) : '',
+				'login'      => shapelms_query_key( 'login' ),
+				'signup'     => shapelms_query_key( 'signup' ),
+				'checkemail' => shapelms_query_key( 'checkemail' ),
+				'reset'      => shapelms_query_key( 'reset' ),
 			),
 		);
 
@@ -684,9 +765,8 @@ class Auth {
 		} else {
 			$template = 'auth/login.php';
 		}
-		// phpcs:enable
 
-		return shapelms_get_template( $template, $args, false );
+		shapelms_get_template( $template, $args );
 	}
 
 	/**
@@ -707,18 +787,6 @@ class Auth {
 			'username' => isset( $state['username'] ) ? (string) $state['username'] : '',
 			'email'    => isset( $state['email'] ) ? (string) $state['email'] : '',
 		);
-	}
-
-	/**
-	 * Verifies the form nonce or dies.
-	 *
-	 * @param string $action Nonce action.
-	 * @return void
-	 */
-	private function verify( $action ) {
-		if ( ! isset( $_POST['shapelms_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['shapelms_nonce'] ) ), $action ) ) {
-			wp_die( esc_html__( 'Security check failed. Please try again.', 'shapelms' ) );
-		}
 	}
 
 	/**

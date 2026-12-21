@@ -5,6 +5,7 @@
  * @var array $args { user }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -12,6 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $shapelms_ids = \ShapeLMS\Modules\Wishlist\Module::ids( (int) $args['user']->ID );
+shapelms()->get( \ShapeLMS\Services\CourseService::class )->prime_cards( $shapelms_ids );
 ?>
 <h2><?php esc_html_e( 'Wishlist', 'shapelms' ); ?></h2>
 

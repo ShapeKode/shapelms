@@ -40,6 +40,126 @@
 	 */
 	window.shapelmsQuestionTypes = window.shapelmsQuestionTypes || {};
 
+	/*
+	 * Built-in image question types. Text from the server always goes in with textContent.
+	 */
+	function textNode( tag, cls, text ) {
+		var n = document.createElement( tag );
+		if ( cls ) {
+			n.className = cls;
+		}
+		if ( text !== undefined && text !== null ) {
+			n.textContent = String( text );
+		}
+		return n;
+	}
+
+	window.shapelmsQuestionTypes.image_choice = {
+		render: function ( ctx ) {
+			var data = ctx.question.data || {};
+			var multi = !! data.multiple;
+			var wrap = textNode( 'div', 'shapelms-image-choice' );
+
+			( data.options || [] ).forEach( function ( opt, i ) {
+				var label = textNode( 'label', 'shapelms-image-card' );
+				var input = document.createElement( 'input' );
+				var caption = String( opt.text || '' ) || sprintf( /* translators: %d: image number */ __( 'Image %d', 'shapelms' ), i + 1 );
+
+				input.type = multi ? 'checkbox' : 'radio';
+				input.name = 'q_' + ctx.question.id;
+				input.value = opt.id;
+				input.checked = multi ? Array.isArray( ctx.answer ) && ctx.answer.indexOf( opt.id ) !== -1 : ctx.answer === opt.id;
+				input.addEventListener( 'change', function () {
+					ctx.setAnswer( multi ? Array.prototype.map.call( wrap.querySelectorAll( 'input:checked' ), function ( box ) {
+						return box.value;
+					} ) : opt.id );
+				} );
+
+				label.appendChild( input );
+				if ( opt.image ) {
+					var img = document.createElement( 'img' );
+					img.src = opt.image;
+					img.alt = caption;
+					img.loading = 'lazy';
+					label.appendChild( img );
+				}
+				label.appendChild( textNode( 'span', 'shapelms-image-card__caption', caption ) );
+				wrap.appendChild( label );
+			} );
+
+			if ( multi ) {
+				wrap.appendChild( textNode( 'p', 'shapelms-image-choice__hint shapelms-muted', __( 'Select all that apply.', 'shapelms' ) ) );
+			}
+			return wrap;
+		},
+		format: function ( q, value ) {
+			var names = {};
+			( ( q.data && q.data.options ) || [] ).forEach( function ( o, i ) {
+				names[ o.id ] = String( o.text || '' ) || sprintf( /* translators: %d: image number */ __( 'Image %d', 'shapelms' ), i + 1 );
+			} );
+			return ( Array.isArray( value ) ? value : [ value ] ).map( function ( id ) {
+				return names[ id ] || id;
+			} ).join( ', ' );
+		},
+	};
+
+	window.shapelmsQuestionTypes.image_matching = {
+		render: function ( ctx ) {
+			var data = ctx.question.data || {};
+			var current = ctx.answer && typeof ctx.answer === 'object' ? Object.assign( {}, ctx.answer ) : {};
+			var wrap = textNode( 'div', 'shapelms-image-matching' );
+
+			( data.prompts || [] ).forEach( function ( prompt, i ) {
+				var row = textNode( 'div', 'shapelms-image-matching__row' );
+				var id = 'shapelms-match-' + ctx.question.id + '-' + i;
+				var label = textNode( 'label', 'shapelms-image-matching__prompt' );
+				var select = textNode( 'select', 'shapelms-input' );
+				var empty = textNode( 'option', '', __( 'Choose a label…', 'shapelms' ) );
+
+				if ( prompt.image ) {
+					var img = document.createElement( 'img' );
+					img.src = prompt.image;
+					img.alt = String( prompt.text || '' );
+					img.loading = 'lazy';
+					label.appendChild( img );
+				}
+				label.setAttribute( 'for', id );
+				select.id = id;
+				empty.value = '';
+				select.appendChild( empty );
+				( data.choices || [] ).forEach( function ( choice ) {
+					var opt = textNode( 'option', '', choice );
+					opt.value = choice;
+					opt.selected = current[ prompt.id ] === choice;
+					select.appendChild( opt );
+				} );
+				select.addEventListener( 'change', function () {
+					if ( select.value ) {
+						current[ prompt.id ] = select.value;
+					} else {
+						delete current[ prompt.id ];
+					}
+					ctx.setAnswer( Object.keys( current ).length ? Object.assign( {}, current ) : null );
+				} );
+
+				row.appendChild( label );
+				row.appendChild( select );
+				wrap.appendChild( row );
+			} );
+
+			return wrap;
+		},
+		format: function ( q, value ) {
+			var names = {};
+			( ( q.data && q.data.prompts ) || [] ).forEach( function ( p, i ) {
+				names[ p.id ] = String( p.text || '' ) || sprintf( /* translators: %d: image number */ __( 'Image %d', 'shapelms' ), i + 1 );
+			} );
+			return Object.keys( value || {} ).map( function ( id ) {
+				return ( names[ id ] || id ) + ' → ' + value[ id ];
+			} ).join( '; ' );
+		},
+	};
+
 	function config( el ) {
 		var root = el && el.closest ? el.closest( '[data-rest-url]' ) : null;
 		root = root || document.querySelector( '[data-rest-url]' );
@@ -724,6 +844,19 @@
 					el( 'h2', { text: passed ? __( 'Congratulations, you passed!', 'shapelms' ) : __( 'You did not pass this time.', 'shapelms' ) } ),
 					el( 'p', { class: 'shapelms-muted', text: sprintf( /* translators: 1: score, 2: maximum score, 3: pass mark percent */ __( 'Score: %1$s of %2$s points. Pass mark: %3$d%%.', 'shapelms' ), data.score, data.max_score, data.settings.pass_mark ) } )
 				] ) );
+			}
+			if ( data.penalty > 0 ) {
+				result.appendChild( el( 'p', { class: 'shapelms-result__note shapelms-muted', text: sprintf( /* translators: %s: points */ __( 'Negative marking: %s points were taken off for wrong answers.', 'shapelms' ), data.penalty ) } ) );
+			}
+			var grade = data.grade;
+			if ( grade && grade.percentage !== null && ( grade.attempts > 1 || grade.method !== 'highest' ) ) {
+				var methods = {
+					highest: __( 'your highest grade', 'shapelms' ),
+					average: __( 'average of your attempts', 'shapelms' ),
+					first: __( 'your first attempt', 'shapelms' ),
+					last: __( 'your last attempt', 'shapelms' ),
+				};
+				result.appendChild( el( 'p', { class: 'shapelms-result__note', text: sprintf( /* translators: 1: grade percent, 2: how the grade is worked out, 3: passed or not passed */ __( 'Quiz grade: %1$s%% (%2$s), %3$s.', 'shapelms' ), grade.percentage, methods[ grade.method ] || grade.method, grade.passed ? __( 'passed', 'shapelms' ) : __( 'not passed', 'shapelms' ) ) } ) );
 			}
 
 			if ( data.questions && data.questions.length ) {

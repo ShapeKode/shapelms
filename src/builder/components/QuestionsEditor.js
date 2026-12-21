@@ -1,14 +1,112 @@
 /**
  * Questions editor inside the quiz editor.
  */
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { Button, TextControl, TextareaControl, SelectControl, ToggleControl } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
 import { post, patch, del, errorMessage } from '../../shared/api';
 import { success, error as notifyError } from '../../admin/notices';
+import { openMedia } from './MediaPicker';
 
 const newId = () => Math.random().toString( 36 ).slice( 2, 8 );
+
+// Question types edited here that older ShapeLMS Pro versions also bring editors for; Pro skips these.
+window.shapelmsCoreQuestionEditors = [ 'image_choice', 'image_matching' ];
+
+/**
+ * Preview URL of an attachment id (medium size when there is one).
+ *
+ * @param {number} id Attachment id.
+ * @return {Array} [ url, setUrl ].
+ */
+function useImageUrl( id ) {
+	const [ url, setUrl ] = useState( '' );
+	useEffect( () => {
+		if ( ! id || ! window.wp?.media ) {
+			setUrl( '' );
+			return;
+		}
+		const att = window.wp.media.attachment( id );
+		att.fetch().then( () => {
+			const sizes = att.get( 'sizes' );
+			setUrl( sizes?.medium?.url || att.get( 'url' ) || '' );
+		} );
+	}, [ id ] );
+	return [ url, setUrl ];
+}
+
+function ImageThumb( { image, onChange } ) {
+	const [ url, setUrl ] = useImageUrl( image );
+	return (
+		<button type="button" className="shapelms-option-thumb" onClick={ () => openMedia( { title: __( 'Choose an image', 'shapelms' ), onSelect: ( att ) => {
+			setUrl( att.sizes?.medium?.url || att.url );
+			onChange( att.id );
+		} } ) }>
+			{ url ? <img src={ url } alt="" /> : __( 'Choose image', 'shapelms' ) }
+		</button>
+	);
+}
+
+function ImageChoiceEditor( { question, onChange } ) {
+	const options = question.options || [];
+	const correct = question.correct || [];
+	const settings = question.settings && ! Array.isArray( question.settings ) ? question.settings : {};
+	const multi = !! settings.multiple;
+
+	const update = ( index, patchData ) => onChange( { options: options.map( ( o, i ) => ( i === index ? { ...o, ...patchData } : o ) ) } );
+	const toggle = ( id ) => {
+		if ( multi ) {
+			onChange( { correct: correct.includes( id ) ? correct.filter( ( c ) => c !== id ) : [ ...correct, id ] } );
+		} else {
+			onChange( { correct: [ id ] } );
+		}
+	};
+
+	return (
+		<div className="shapelms-list-editor">
+			<span className="shapelms-list-editor__label">{ __( 'Images (tick the correct ones)', 'shapelms' ) }</span>
+			{ options.map( ( option, i ) => (
+				<div className="shapelms-option-row" key={ option.id || i }>
+					<input type={ multi ? 'checkbox' : 'radio' } checked={ correct.includes( option.id ) } onChange={ () => toggle( option.id ) } aria-label={ __( 'Correct', 'shapelms' ) } />
+					<ImageThumb image={ option.image } onChange={ ( image ) => update( i, { image } ) } />
+					<TextControl value={ option.text || '' } onChange={ ( text ) => update( i, { text } ) } placeholder={ __( 'Caption (optional)', 'shapelms' ) } __nextHasNoMarginBottom />
+					<Button icon="no-alt" label={ __( 'Remove', 'shapelms' ) } onClick={ () => onChange( { options: options.filter( ( _, j ) => j !== i ), correct: correct.filter( ( c ) => c !== option.id ) } ) } />
+				</div>
+			) ) }
+			<Button variant="secondary" size="compact" onClick={ () => onChange( { options: [ ...options, { id: newId(), text: '', image: 0 } ] } ) }>{ __( 'Add image', 'shapelms' ) }</Button>
+			<ToggleControl label={ __( 'More than one correct image', 'shapelms' ) } checked={ multi } onChange={ ( multiple ) => onChange( { settings: { ...settings, multiple }, correct: multiple ? correct : correct.slice( 0, 1 ) } ) } __nextHasNoMarginBottom />
+			{ multi && <ToggleControl label={ __( 'Give partial credit', 'shapelms' ) } checked={ !! settings.partial_credit } onChange={ ( partial_credit ) => onChange( { settings: { ...settings, partial_credit } } ) } __nextHasNoMarginBottom /> }
+		</div>
+	);
+}
+
+function ImageMatchingEditor( { question, onChange } ) {
+	const options = question.options || [];
+	const correct = question.correct || [];
+	const settings = question.settings && ! Array.isArray( question.settings ) ? question.settings : {};
+
+	const update = ( index, patchData ) => onChange( { options: options.map( ( o, i ) => ( i === index ? { ...o, ...patchData } : o ) ) } );
+	const setMatch = ( index, value ) => onChange( { correct: options.map( ( o, i ) => ( i === index ? value : correct[ i ] || '' ) ) } );
+
+	return (
+		<div className="shapelms-list-editor">
+			<span className="shapelms-list-editor__label">{ __( 'Image pairs', 'shapelms' ) }</span>
+			<p className="shapelms-muted">{ __( 'Students match each picture to its label. Labels are shown in a shuffled list.', 'shapelms' ) }</p>
+			{ options.map( ( option, i ) => (
+				<div className="shapelms-option-row" key={ option.id || i }>
+					<ImageThumb image={ option.image } onChange={ ( image ) => update( i, { image } ) } />
+					<TextControl value={ option.text || '' } onChange={ ( text ) => update( i, { text } ) } placeholder={ __( 'Alt text (describe the image)', 'shapelms' ) } __nextHasNoMarginBottom />
+					<span aria-hidden="true">→</span>
+					<TextControl value={ correct[ i ] || '' } onChange={ ( v ) => setMatch( i, v ) } placeholder={ __( 'Its label', 'shapelms' ) } __nextHasNoMarginBottom />
+					<Button icon="no-alt" label={ __( 'Remove pair', 'shapelms' ) } onClick={ () => onChange( { options: options.filter( ( _, j ) => j !== i ), correct: correct.filter( ( _, j ) => j !== i ) } ) } />
+				</div>
+			) ) }
+			<Button variant="secondary" size="compact" onClick={ () => onChange( { options: [ ...options, { id: newId(), text: '', image: 0 } ], correct: [ ...options.map( ( o, j ) => correct[ j ] || '' ), '' ] } ) }>{ __( 'Add image pair', 'shapelms' ) }</Button>
+			<TextareaControl label={ __( 'Extra wrong labels (optional, one per line)', 'shapelms' ) } value={ ( settings.distractors || [] ).join( '\n' ) } rows={ 2 } onChange={ ( v ) => onChange( { settings: { ...settings, distractors: v.split( '\n' ).map( ( x ) => x.trim() ).filter( Boolean ) } } ) } __nextHasNoMarginBottom />
+		</div>
+	);
+}
 
 function OptionsEditor( { question, onChange } ) {
 	const multi = question.type === 'multiple_choice';
@@ -73,6 +171,10 @@ export function QuestionForm( { question, types, onChange, onSave, onCancel, bus
 			) }
 
 			{ [ 'single_choice', 'multiple_choice' ].includes( question.type ) && <OptionsEditor question={ question } onChange={ onChange } /> }
+
+			{ question.type === 'image_choice' && <ImageChoiceEditor question={ question } onChange={ onChange } /> }
+
+			{ question.type === 'image_matching' && <ImageMatchingEditor question={ question } onChange={ onChange } /> }
 
 			{ question.type === 'true_false' && (
 				<SelectControl label={ __( 'Correct answer', 'shapelms' ) } value={ question.correct?.[ 0 ] || 'true' } options={ [ { value: 'true', label: __( 'True', 'shapelms' ) }, { value: 'false', label: __( 'False', 'shapelms' ) } ] } onChange={ ( v ) => onChange( { correct: [ v ] } ) } __nextHasNoMarginBottom />

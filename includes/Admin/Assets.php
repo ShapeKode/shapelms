@@ -142,11 +142,23 @@ class Assets {
 	}
 
 	/**
-	 * Data attributes for the React root (escaped). Replaces wp_localize_script.
+	 * Prints the data attributes for the React root, escaping each one as it is printed.
+	 * Replaces wp_localize_script.
 	 *
-	 * @return string
+	 * @return void
 	 */
-	public static function data_attributes() {
+	public static function print_data_attributes() {
+		foreach ( self::data_values() as $key => $value ) {
+			echo ' data-' . esc_attr( (string) $key ) . '="' . esc_attr( (string) $value ) . '"';
+		}
+	}
+
+	/**
+	 * Raw (unescaped) data values for the React root, without the data- prefix.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function data_values() {
 		$data = array(
 			'rest-url'           => esc_url_raw( rest_url( 'shapelms/v1/' ) ),
 			'rest-nonce'         => wp_create_nonce( 'wp_rest' ),
@@ -154,6 +166,7 @@ class Assets {
 			'site-url'           => home_url( '/' ),
 			'can-manage'         => current_user_can( Capabilities::MANAGE ) ? '1' : '0',
 			'can-publish'        => current_user_can( Capabilities::MANAGE ) || shapelms_get_setting( 'instructor', 'can_publish', false ) ? '1' : '0',
+			'can-delete'         => current_user_can( Capabilities::MANAGE ) || shapelms_get_setting( 'instructor', 'can_delete', true ) ? '1' : '0',
 			'sequential-default' => shapelms_get_setting( 'course', 'sequential_learning', false ) ? '1' : '0',
 			'user-id'            => (string) get_current_user_id(),
 			'currency'           => \ShapeLMS\Services\CurrencyService::symbol(),
@@ -171,13 +184,6 @@ class Assets {
 		 *
 		 * @param array $data Attributes without the data- prefix.
 		 */
-		$data = apply_filters( 'shapelms_admin_data', $data );
-
-		$out = '';
-		foreach ( $data as $key => $value ) {
-			$out .= sprintf( ' data-%s="%s"', esc_attr( $key ), esc_attr( (string) $value ) );
-		}
-
-		return $out;
+		return (array) apply_filters( 'shapelms_admin_data', $data );
 	}
 }

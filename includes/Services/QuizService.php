@@ -72,7 +72,109 @@ class QuizService {
 			'feedback_mode'      => (string) get_post_meta( $quiz_id, '_shapelms_feedback_mode', true ),
 			'show_answers'       => (bool) get_post_meta( $quiz_id, '_shapelms_show_answers', true ),
 			'questions_per_page' => (int) get_post_meta( $quiz_id, '_shapelms_questions_per_page', true ),
+			'question_limit'     => (int) get_post_meta( $quiz_id, '_shapelms_question_limit', true ),
+			'grade_method'       => self::grade_method( (string) get_post_meta( $quiz_id, '_shapelms_grade_method', true ) ),
+			'negative_marking'   => min( 100, max( 0, (int) get_post_meta( $quiz_id, '_shapelms_negative_marking', true ) ) ),
 		);
+	}
+
+	/**
+	 * Grade methods: which attempts make the quiz grade when a quiz is taken more than once.
+	 *
+	 * @return array<string, string> Method => label.
+	 */
+	public static function grade_methods() {
+		return array(
+			'highest' => __( 'Highest grade', 'shapelms' ),
+			'average' => __( 'Average grade', 'shapelms' ),
+			'first'   => __( 'First attempt', 'shapelms' ),
+			'last'    => __( 'Last attempt', 'shapelms' ),
+		);
+	}
+
+	/**
+	 * A known grade method (highest when unknown or empty).
+	 *
+	 * @param string $method Method.
+	 * @return string
+	 */
+	public static function grade_method( $method ) {
+		return in_array( $method, array( 'highest', 'average', 'first', 'last' ), true ) ? $method : 'highest';
+	}
+
+	/**
+	 * The quiz grade of a student from their graded attempts, by the quiz's grade method. Attempts
+	 * waiting for review and archived attempts (from before a course retake) do not count.
+	 *
+	 * @param int $user_id User id.
+	 * @param int $quiz_id Quiz id.
+	 * @return array{method: string, percentage: float|null, passed: bool, attempts: int}
+	 */
+	public function final_grade( $user_id, $quiz_id ) {
+		$settings = self::settings( $quiz_id );
+		$method   = $settings['grade_method'];
+		$rows     = $this->attempts->graded( $user_id, $quiz_id );
+
+		if ( ! $rows ) {
+			return array(
+				'method'     => $method,
+				'percentage' => null,
+				'passed'     => false,
+				'attempts'   => 0,
+			);
+		}
+
+		switch ( $method ) {
+			case 'first':
+			case 'last':
+				$row        = 'first' === $method ? reset( $rows ) : end( $rows );
+				$percentage = (float) $row->percentage;
+				$passed     = (bool) (int) $row->passed;
+				break;
+
+			case 'average':
+				$sum = 0.0;
+				foreach ( $rows as $row ) {
+					$sum += (float) $row->percentage;
+				}
+				$percentage = round( $sum / count( $rows ), 2 );
+				$passed     = $percentage >= $settings['pass_mark'];
+				break;
+
+			default:
+				$percentage = 0.0;
+				$passed     = false;
+				foreach ( $rows as $row ) {
+					$percentage = max( $percentage, (float) $row->percentage );
+					$passed     = $passed || (bool) (int) $row->passed;
+				}
+		}
+
+		return array(
+			'method'     => $method,
+			'percentage' => $percentage,
+			'passed'     => $passed,
+			'attempts'   => count( $rows ),
+		);
+	}
+
+	/**
+	 * Records the quiz in course progress from its grade: complete when the grade passes (or when
+	 * the course does not require passing), open again when a pass was lost (average or last
+	 * attempt grading, or a re-grade).
+	 *
+	 * @param int $user_id User id.
+	 * @param int $quiz_id Quiz id.
+	 * @return void
+	 */
+	private function sync_progress( $user_id, $quiz_id ) {
+		$passed = $this->final_grade( $user_id, $quiz_id )['passed'];
+
+		$this->progress->complete_quiz( $user_id, $quiz_id, $passed );
+
+		if ( ! $passed && (bool) shapelms_get_setting( 'course', 'completion_requires_quizzes', true ) ) {
+			$this->progress->reopen_quiz( $user_id, $quiz_id );
+		}
 	}
 
 	/**
@@ -121,7 +223,8 @@ class QuizService {
 		 * @param int        $quiz_id   Quiz id.
 		 * @param int        $user_id   User id.
 		 */
-		$questions = (array) apply_filters( 'shapelms_quiz_attempt_questions', self::questions( $quiz_id ), (int) $quiz_id, (int) $user_id );
+		$questions = self::limit_questions( self::questions( $quiz_id ), (int) $quiz_id, (int) $user_id );
+		$questions = (array) apply_filters( 'shapelms_quiz_attempt_questions', $questions, (int) $quiz_id, (int) $user_id );
 		$types     = QuestionTypes::all();
 
 		// Skip questions whose type is no longer registered (for example after its add-on was switched off).
@@ -133,6 +236,49 @@ class QuizService {
 				}
 			)
 		);
+	}
+
+	/**
+	 * With a question limit, a new attempt gets that many of the quiz's own questions, picked at
+	 * random (they keep their order unless the quiz also randomizes it). Without a user (a preview
+	 * count) the first ones stand in for the random pick.
+	 *
+	 * @param Question[] $questions Questions in order.
+	 * @param int        $quiz_id   Quiz id.
+	 * @param int        $user_id   User id (0 for a preview count).
+	 * @return Question[]
+	 */
+	private static function limit_questions( array $questions, $quiz_id, $user_id ) {
+		$limit     = (int) get_post_meta( $quiz_id, '_shapelms_question_limit', true );
+		$questions = array_values( $questions );
+
+		if ( $limit <= 0 || count( $questions ) <= $limit ) {
+			return $questions;
+		}
+
+		if ( ! $user_id ) {
+			return array_slice( $questions, 0, $limit );
+		}
+
+		$keys = array_keys( $questions );
+
+		// Fisher-Yates with a cryptographic source, so students cannot predict the pick.
+		for ( $i = count( $keys ) - 1; $i > 0; $i-- ) {
+			$j          = random_int( 0, $i );
+			$tmp        = $keys[ $i ];
+			$keys[ $i ] = $keys[ $j ];
+			$keys[ $j ] = $tmp;
+		}
+
+		$picked = array_slice( $keys, 0, $limit );
+		sort( $picked );
+
+		$out = array();
+		foreach ( $picked as $key ) {
+			$out[] = $questions[ $key ];
+		}
+
+		return $out;
 	}
 
 	/**
@@ -163,6 +309,7 @@ class QuizService {
 		$finished  = $this->attempts->count_finished( $user_id, $quiz_id );
 		$open      = $this->attempts->open_attempt( $user_id, $quiz_id );
 		$history   = $this->attempts->for_user_quiz( $user_id, $quiz_id );
+		$grade     = $this->final_grade( $user_id, $quiz_id );
 
 		return array(
 			'id'              => (int) $quiz_id,
@@ -174,14 +321,17 @@ class QuizService {
 			'attempts_used'   => $finished,
 			'attempts_left'   => $settings['attempts_allowed'] > 0 ? max( 0, $settings['attempts_allowed'] - $finished ) : -1,
 			'open_attempt_id' => $open ? (int) $open->id : 0,
-			'passed'          => $this->attempts->has_passed( $user_id, $quiz_id ),
-			'history'         => array_map(
-				array( $this, 'attempt_to_array' ),
-				array_filter(
-					$history,
-					static function ( $row ) {
-						return 'in_progress' !== $row->status;
-					}
+			'passed'          => $grade['passed'],
+			'grade'           => $grade,
+			'history'         => array_values(
+				array_map(
+					array( $this, 'attempt_to_array' ),
+					array_filter(
+						$history,
+						static function ( $row ) {
+							return ! in_array( $row->status, array( 'in_progress', 'archived' ), true );
+						}
+					)
 				)
 			),
 		);
@@ -209,6 +359,29 @@ class QuizService {
 			return new \WP_Error( 'shapelms_item_locked', __( 'Complete the previous lessons before taking this quiz.', 'shapelms' ), array( 'status' => 403 ) );
 		}
 
+		// Parallel /start requests must not each pass the attempt-limit check.
+		$lock = self::lock_name( 'start', (int) $user_id, (int) $quiz_id );
+
+		if ( ! self::acquire_lock( $lock ) ) {
+			return self::busy_error();
+		}
+
+		try {
+			return $this->start_locked( (int) $user_id, (int) $quiz_id, (int) $course_id );
+		} finally {
+			self::release_lock( $lock );
+		}
+	}
+
+	/**
+	 * Starts (or resumes) an attempt while the per-user, per-quiz lock is held.
+	 *
+	 * @param int $user_id   User id.
+	 * @param int $quiz_id   Quiz id.
+	 * @param int $course_id Course id.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	private function start_locked( $user_id, $quiz_id, $course_id ) {
 		$open = $this->attempts->open_attempt( $user_id, $quiz_id );
 
 		if ( $open ) {
@@ -285,6 +458,30 @@ class QuizService {
 	 * @return array<string, mixed>|\WP_Error
 	 */
 	public function answer( $user_id, $attempt_id, $question_id, $raw_answer ) {
+		// Parallel answers to one question must not each get instant feedback.
+		$lock = self::lock_name( 'answer', (int) $user_id, (int) $attempt_id );
+
+		if ( ! self::acquire_lock( $lock ) ) {
+			return self::busy_error();
+		}
+
+		try {
+			return $this->answer_locked( $user_id, $attempt_id, $question_id, $raw_answer );
+		} finally {
+			self::release_lock( $lock );
+		}
+	}
+
+	/**
+	 * Saves an answer while the per-attempt lock is held.
+	 *
+	 * @param int   $user_id     User id.
+	 * @param int   $attempt_id  Attempt id.
+	 * @param int   $question_id Question id.
+	 * @param mixed $raw_answer  Raw answer.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	private function answer_locked( $user_id, $attempt_id, $question_id, $raw_answer ) {
 		$attempt = $this->owned_open_attempt( $user_id, $attempt_id );
 
 		if ( is_wp_error( $attempt ) ) {
@@ -338,7 +535,7 @@ class QuizService {
 		 *
 		 * @param string[] $types Question types.
 		 */
-		return (array) apply_filters( 'shapelms_quiz_checkable_types', array( 'single_choice', 'multiple_choice', 'true_false' ) );
+		return (array) apply_filters( 'shapelms_quiz_checkable_types', array( 'single_choice', 'multiple_choice', 'true_false', 'image_choice' ) );
 	}
 
 	/**
@@ -479,7 +676,36 @@ class QuizService {
 	 * @return array<string, mixed>|\WP_Error Result.
 	 */
 	public function submit( $user_id, $attempt_id, array $answers = array() ) {
+		// A double click, or a timer auto-submit next to a manual one, must not close the attempt
+		// twice. The answer lock also keeps a late answer() from landing in the middle.
+		$lock = self::lock_name( 'answer', (int) $user_id, (int) $attempt_id );
+
+		if ( ! self::acquire_lock( $lock ) ) {
+			return self::busy_error();
+		}
+
+		try {
+			return $this->submit_locked( $user_id, $attempt_id, $answers );
+		} finally {
+			self::release_lock( $lock );
+		}
+	}
+
+	/**
+	 * Submits an attempt while the per-attempt lock is held.
+	 *
+	 * @param int               $user_id    User id.
+	 * @param int               $attempt_id Attempt id.
+	 * @param array<int, mixed> $answers    Optional question_id => answer map.
+	 * @return array<string, mixed>|\WP_Error Result.
+	 */
+	private function submit_locked( $user_id, $attempt_id, array $answers ) {
 		$attempt = $this->owned_open_attempt( $user_id, $attempt_id );
+
+		// The other request closed it first: give its result instead of an error.
+		if ( is_wp_error( $attempt ) && 'shapelms_attempt_closed' === $attempt->get_error_code() ) {
+			return $this->result( (int) $user_id, (int) $attempt_id );
+		}
 
 		if ( is_wp_error( $attempt ) ) {
 			return $attempt;
@@ -512,11 +738,44 @@ class QuizService {
 	 *
 	 * @param int  $attempt_id Attempt id.
 	 * @param bool $expired    Whether it timed out.
-	 * @return array<string, mixed>
+	 * @return array<string, mixed>|\WP_Error
 	 */
 	private function finish( $attempt_id, $expired = false ) {
-		$attempt = $this->attempts->find( $attempt_id );
-		$tally   = $this->tally( $attempt );
+		// Submit, the expiry check and the cron sweep can all reach an attempt at once.
+		$lock = self::lock_name( 'finish', 0, (int) $attempt_id );
+
+		if ( ! self::acquire_lock( $lock ) ) {
+			return self::busy_error();
+		}
+
+		try {
+			$attempt = $this->attempts->find( $attempt_id );
+
+			if ( ! $attempt ) {
+				return new \WP_Error( 'shapelms_not_found', __( 'Attempt not found.', 'shapelms' ), array( 'status' => 404 ) );
+			}
+
+			// Already closed by the other request: nothing to grade or announce again.
+			if ( 'in_progress' !== $attempt->status ) {
+				return $this->result( (int) $attempt->user_id, (int) $attempt_id );
+			}
+
+			return $this->finish_locked( $attempt, $expired );
+		} finally {
+			self::release_lock( $lock );
+		}
+	}
+
+	/**
+	 * Closes an open attempt while the finish lock is held.
+	 *
+	 * @param object $attempt Attempt row.
+	 * @param bool   $expired Whether it timed out.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	private function finish_locked( $attempt, $expired ) {
+		$attempt_id = (int) $attempt->id;
+		$tally      = $this->tally( $attempt );
 
 		// An answer a question type could not grade on its own (is_correct NULL) waits for a person.
 		if ( $tally['pending'] ) {
@@ -553,14 +812,16 @@ class QuizService {
 	 * Score of an attempt from its saved answers.
 	 *
 	 * @param object $attempt Attempt row.
-	 * @return array{score: float, max: float, percentage: float, pending: int}
+	 * @return array{score: float, max: float, percentage: float, pending: int, penalty: float}
 	 */
 	private function tally( $attempt ) {
 		$order   = array_map( 'intval', (array) json_decode( (string) $attempt->question_order, true ) );
 		$answers = $this->attempts->answers( (int) $attempt->id );
+		$rate    = self::settings( (int) $attempt->quiz_id )['negative_marking'] / 100;
 		$score   = 0.0;
 		$pending = 0;
 		$max     = 0.0;
+		$penalty = 0.0;
 
 		foreach ( $order as $question_id ) {
 			$question = Question::load( $question_id );
@@ -569,27 +830,57 @@ class QuizService {
 			}
 			$max += (float) $question->points;
 			if ( isset( $answers[ $question_id ] ) ) {
-				$score += (float) $answers[ $question_id ]->points;
-				if ( null === $answers[ $question_id ]->is_correct ) {
+				$row    = $answers[ $question_id ];
+				$score += (float) $row->points;
+				if ( null === $row->is_correct ) {
 					++$pending;
+				} elseif ( $rate > 0 && ! (int) $row->is_correct && (float) $row->points <= 0 && ! self::is_blank( $row->answer ) ) {
+					// Negative marking: a wrong answer that earned nothing costs a share of the
+					// question's points. Skipped questions and partly right answers cost nothing.
+					$penalty += (float) $question->points * $rate;
 				}
 			}
 		}
+
+		$penalty = round( $penalty, 2 );
+		$score   = max( 0.0, $score - $penalty );
 
 		return array(
 			'score'      => $score,
 			'max'        => $max,
 			'percentage' => $max > 0 ? round( ( $score / $max ) * 100, 2 ) : 0,
 			'pending'    => $pending,
+			'penalty'    => $penalty,
 		);
+	}
+
+	/**
+	 * Whether a stored answer (JSON) is empty, so the question was skipped.
+	 *
+	 * @param string|null $json Stored answer.
+	 * @return bool
+	 */
+	private static function is_blank( $json ) {
+		$value = json_decode( (string) $json, true );
+
+		if ( is_array( $value ) ) {
+			foreach ( $value as $part ) {
+				if ( is_array( $part ) ? ! empty( $part ) : '' !== trim( (string) $part ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		return null === $value || '' === trim( (string) $value );
 	}
 
 	/**
 	 * Closes an attempt with its final score and records progress.
 	 *
-	 * @param object                                                           $attempt Attempt row.
-	 * @param array{score: float, max: float, percentage: float, pending: int} $tally   Score.
-	 * @param string                                                           $status  completed|expired.
+	 * @param object                   $attempt Attempt row.
+	 * @param array<string, float|int> $tally   Score.
+	 * @param string                   $status  completed|expired.
 	 * @return array<string, mixed>|\WP_Error
 	 */
 	private function close( $attempt, array $tally, $status ) {
@@ -612,7 +903,8 @@ class QuizService {
 			)
 		);
 
-		$this->progress->complete_quiz( (int) $attempt->user_id, (int) $attempt->quiz_id, $passed );
+		// The quiz grade (by the quiz's grade method) decides progress, not this attempt alone.
+		$this->sync_progress( (int) $attempt->user_id, (int) $attempt->quiz_id );
 
 		Events::fire(
 			Events::QUIZ_FINISHED,
@@ -646,7 +938,6 @@ class QuizService {
 		}
 
 		$was_closed = 'pending_review' !== $attempt->status;
-		$was_passed = (bool) (int) $attempt->passed;
 
 		$answers  = $this->attempts->answers( (int) $attempt_id );
 		$question = Question::load( $question_id );
@@ -688,19 +979,18 @@ class QuizService {
 			return $this->close( $attempt, $tally, 'completed' );
 		}
 
-		return $this->regrade( $attempt, $tally, $was_passed );
+		return $this->regrade( $attempt, $tally );
 	}
 
 	/**
 	 * Applies a changed grade to a finished attempt: new score and pass state, course progress
-	 * follows (a quiz no longer passed in any attempt is not complete any more).
+	 * follows the quiz grade (a quiz whose grade no longer passes is not complete any more).
 	 *
-	 * @param object                                                           $attempt    Attempt row.
-	 * @param array{score: float, max: float, percentage: float, pending: int} $tally      Score.
-	 * @param bool                                                             $was_passed Pass state before.
+	 * @param object                   $attempt Attempt row.
+	 * @param array<string, float|int> $tally   Score.
 	 * @return array<string, mixed>|\WP_Error
 	 */
-	private function regrade( $attempt, array $tally, $was_passed ) {
+	private function regrade( $attempt, array $tally ) {
 		$settings = self::settings( (int) $attempt->quiz_id );
 		$passed   = $tally['percentage'] >= $settings['pass_mark'];
 
@@ -714,11 +1004,8 @@ class QuizService {
 			)
 		);
 
-		if ( $passed ) {
-			$this->progress->complete_quiz( (int) $attempt->user_id, (int) $attempt->quiz_id, true );
-		} elseif ( $was_passed && ! $this->attempts->has_passed( (int) $attempt->user_id, (int) $attempt->quiz_id ) && (bool) shapelms_get_setting( 'course', 'completion_requires_quizzes', true ) ) {
-			$this->progress->reopen_quiz( (int) $attempt->user_id, (int) $attempt->quiz_id );
-		}
+		// Always: with average grading a new score moves the quiz grade even when this attempt's pass does not.
+		$this->sync_progress( (int) $attempt->user_id, (int) $attempt->quiz_id );
 
 		Events::fire(
 			'shapelms_quiz_regraded',
@@ -799,6 +1086,8 @@ class QuizService {
 		}
 
 		$data['settings'] = $settings;
+		$data['penalty']  = $settings['negative_marking'] > 0 ? $this->tally( $attempt )['penalty'] : 0.0;
+		$data['grade']    = $this->final_grade( (int) $attempt->user_id, (int) $attempt->quiz_id );
 
 		/**
 		 * Filters an attempt result (add-ons can add per-question feedback).
@@ -874,6 +1163,56 @@ class QuizService {
 	}
 
 	/**
+	 * Database lock name, unique per site, action and pair of ids (MySQL allows 64 characters).
+	 *
+	 * @param string $action Action.
+	 * @param int    $user_id User id.
+	 * @param int    $id      Quiz or attempt id.
+	 * @return string
+	 */
+	private static function lock_name( $action, $user_id, $id ) {
+		global $wpdb;
+
+		return 'shapelms_' . md5( $wpdb->prefix . '|' . $action . '|' . $user_id . '|' . $id );
+	}
+
+	/**
+	 * Takes a MySQL named lock. Returns false only when another request holds it past the timeout;
+	 * databases without GET_LOCK (e.g. SQLite) return NULL and are let through.
+	 *
+	 * @param string $name Lock name.
+	 * @return bool
+	 */
+	private static function acquire_lock( $name ) {
+		global $wpdb;
+
+		$result = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, 10 ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		return '0' !== (string) $result;
+	}
+
+	/**
+	 * Releases a MySQL named lock.
+	 *
+	 * @param string $name Lock name.
+	 * @return void
+	 */
+	private static function release_lock( $name ) {
+		global $wpdb;
+
+		$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
+
+	/**
+	 * Error returned when the lock could not be taken in time.
+	 *
+	 * @return \WP_Error
+	 */
+	private static function busy_error() {
+		return new \WP_Error( 'shapelms_busy', __( 'Another request for this quiz is still running. Please try again.', 'shapelms' ), array( 'status' => 409 ) );
+	}
+
+	/**
 	 * Finds an in-progress attempt owned by the user.
 	 *
 	 * @param int $user_id    User id.
@@ -889,6 +1228,13 @@ class QuizService {
 
 		if ( 'in_progress' !== $attempt->status ) {
 			return new \WP_Error( 'shapelms_attempt_closed', __( 'This attempt has already been submitted.', 'shapelms' ) );
+		}
+
+		// Access can end mid-attempt (refund, cancelled or expired enrollment): check it again.
+		$course_id = Curriculum::course_id_for( (int) $attempt->quiz_id );
+
+		if ( ! $course_id || ! $this->enrollment->can_access( $user_id, $course_id ) ) {
+			return new \WP_Error( 'shapelms_not_enrolled', __( 'You are not enrolled in this course.', 'shapelms' ), array( 'status' => 403 ) );
 		}
 
 		if ( $attempt->expires_at && strtotime( $attempt->expires_at ) < ( time() - 30 ) ) {

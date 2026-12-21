@@ -13,6 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Thin, prepared-statement-only data access for one custom table.
+ *
+ * Every query is one literal string passed straight to $wpdb->prepare(): table and column
+ * names are bound with %i, values with %s/%d, and the only dynamic part is the number of
+ * placeholders (implode + array_fill + count). No SQL is ever built from strings.
  */
 abstract class Repository {
 
@@ -55,15 +59,13 @@ abstract class Repository {
 	public function find( $id ) {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
-
-		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $this->table(), (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
 	}
 
 	/**
 	 * Finds the first row matching the conditions.
 	 *
-	 * @param array<string, mixed> $where Column => value (equality only).
+	 * @param array<string, mixed> $where Column => value (see where()).
 	 * @return object|null
 	 */
 	public function find_by( array $where ) {
@@ -75,30 +77,76 @@ abstract class Repository {
 	/**
 	 * Returns rows matching the conditions.
 	 *
-	 * @param array<string, mixed> $where Column => value. A value that is an array becomes IN(...).
-	 * @param array<string, mixed> $args  { orderby, order, limit, offset }.
+	 * @param array<string, mixed> $where Column => value. An array value becomes IN (...), null becomes IS NULL.
+	 * @param array<string, mixed> $args  { orderby, order, limit, offset }. Without orderby rows come in id order.
 	 * @return object[]
 	 */
 	public function where( array $where, array $args = array() ) {
 		global $wpdb;
 
-		$sql = "SELECT * FROM {$this->table()}" . $this->build_where( $where ) . $this->build_order_limit( $args );
+		$query = $this->conditions( $where );
 
-		return (array) $wpdb->get_results( $sql ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are individually prepared; table and column names come from fixed whitelists.
+		if ( null === $query ) {
+			return array();
+		}
+
+		$orderby = ( ! empty( $args['orderby'] ) && in_array( $args['orderby'], $this->columns, true ) ) ? (string) $args['orderby'] : 'id';
+		$order   = isset( $args['order'] ) ? strtoupper( (string) $args['order'] ) : ( empty( $args['orderby'] ) ? 'ASC' : 'DESC' );
+		$limit   = isset( $args['limit'] ) ? max( 1, (int) $args['limit'] ) : PHP_INT_MAX;
+		$offset  = isset( $args['offset'] ) ? max( 0, (int) $args['offset'] ) : 0;
+		$values  = array_merge( array( $this->table() ), $query['values'], array( $orderby, $limit, $offset ) );
+
+		if ( 'ASC' === $order ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT * FROM %i WHERE 1=1'
+					. implode( '', array_fill( 0, count( $query['lists'] ), ' AND %i IN (' . implode( ', ', array_fill( 0, count( $query['width'] ), '%s' ) ) . ')' ) )
+					. implode( '', array_fill( 0, count( $query['nulls'] ), ' AND %i IS NULL' ) )
+					. ' ORDER BY %i ASC LIMIT %d OFFSET %d',
+					$values
+				)
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT * FROM %i WHERE 1=1'
+					. implode( '', array_fill( 0, count( $query['lists'] ), ' AND %i IN (' . implode( ', ', array_fill( 0, count( $query['width'] ), '%s' ) ) . ')' ) )
+					. implode( '', array_fill( 0, count( $query['nulls'] ), ' AND %i IS NULL' ) )
+					. ' ORDER BY %i DESC LIMIT %d OFFSET %d',
+					$values
+				)
+			);
+		}
+
+		return (array) $rows;
 	}
 
 	/**
 	 * Counts rows matching the conditions.
 	 *
-	 * @param array<string, mixed> $where Column => value.
+	 * @param array<string, mixed> $where Column => value (see where()).
 	 * @return int
 	 */
 	public function count( array $where = array() ) {
 		global $wpdb;
 
-		$sql = "SELECT COUNT(*) FROM {$this->table()}" . $this->build_where( $where );
+		$query = $this->conditions( $where );
 
-		return (int) $wpdb->get_var( $sql ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are individually prepared; table and column names come from fixed whitelists.
+		if ( null === $query ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE 1=1'
+				. implode( '', array_fill( 0, count( $query['lists'] ), ' AND %i IN (' . implode( ', ', array_fill( 0, count( $query['width'] ), '%s' ) ) . ')' ) )
+				. implode( '', array_fill( 0, count( $query['nulls'] ), ' AND %i IS NULL' ) ),
+				array_merge( array( $this->table() ), $query['values'] )
+			)
+		);
 	}
 
 	/**
@@ -153,97 +201,96 @@ abstract class Repository {
 	/**
 	 * Deletes rows matching the conditions.
 	 *
-	 * @param array<string, mixed> $where Column => value.
+	 * Refuses to run without at least one valid condition, so a bad or empty filter can never
+	 * empty the table.
+	 *
+	 * @param array<string, mixed> $where Column => value (see where()).
 	 * @return int Rows deleted.
 	 */
 	public function delete_where( array $where ) {
 		global $wpdb;
 
-		if ( empty( $where ) ) {
+		$query = $this->conditions( $where );
+
+		if ( null === $query || ( ! $query['lists'] && ! $query['nulls'] ) ) {
 			return 0;
 		}
 
-		$sql = "DELETE FROM {$this->table()}" . $this->build_where( $where );
-
-		return (int) $wpdb->query( $sql ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are individually prepared; table and column names come from fixed whitelists.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
+		return (int) $wpdb->query(
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE 1=1'
+				. implode( '', array_fill( 0, count( $query['lists'] ), ' AND %i IN (' . implode( ', ', array_fill( 0, count( $query['width'] ), '%s' ) ) . ')' ) )
+				. implode( '', array_fill( 0, count( $query['nulls'] ), ' AND %i IS NULL' ) ),
+				array_merge( array( $this->table() ), $query['values'] )
+			)
+		);
 	}
 
 	/**
-	 * Builds a prepared WHERE clause.
+	 * Turns column => value conditions into prepare() replacements.
 	 *
-	 * @param array<string, mixed> $where Column => value, or column => array for IN, or column => [ 'op' => '>=', 'value' => x ].
-	 * @return string
+	 * Every non-null condition becomes "column IN (...)" (a single value is a one-item list),
+	 * every null one becomes "column IS NULL". All lists are padded to the same length by
+	 * repeating their last value, so the query has one fixed shape and only the number of
+	 * placeholders changes.
+	 *
+	 * Returns null when nothing can match (an empty list) or when the conditions are invalid
+	 * (unknown column, non-scalar value). Invalid input never widens the query.
+	 *
+	 * @param array<string, mixed> $where Column => value.
+	 * @return array{lists: string[], width: int[], nulls: string[], values: array<int, mixed>}|null
 	 */
-	protected function build_where( array $where ) {
-		global $wpdb;
-
-		$clauses = array();
+	protected function conditions( array $where ) {
+		$lists = array();
+		$nulls = array();
 
 		foreach ( $where as $column => $value ) {
 			if ( ! in_array( $column, $this->columns, true ) ) {
-				continue;
-			}
-
-			$format = isset( $this->formats[ $column ] ) ? $this->formats[ $column ] : '%s';
-
-			if ( is_array( $value ) && isset( $value['op'] ) ) {
-				$ops = array( '=', '!=', '>', '>=', '<', '<=', 'LIKE' );
-				$op  = in_array( $value['op'], $ops, true ) ? $value['op'] : '=';
-				$val = array_key_exists( 'value', $value ) ? $value['value'] : '';
-
-				if ( null === $val ) {
-					$clauses[] = "{$column} IS " . ( '!=' === $op ? 'NOT ' : '' ) . 'NULL';
-				} else {
-					$clauses[] = $wpdb->prepare( "{$column} {$op} {$format}", $val ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-				}
-				continue;
-			}
-
-			if ( is_array( $value ) ) {
-				if ( empty( $value ) ) {
-					$clauses[] = '1=0';
-					continue;
-				}
-				$placeholders = implode( ', ', array_fill( 0, count( $value ), $format ) );
-				$clauses[]    = $wpdb->prepare( "{$column} IN ({$placeholders})", ...array_values( $value ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-				continue;
+				_doing_it_wrong( __METHOD__, esc_html( sprintf( 'Unknown column "%s".', $column ) ), '1.0.0' );
+				return null;
 			}
 
 			if ( null === $value ) {
-				$clauses[] = "{$column} IS NULL";
+				$nulls[] = $column;
 				continue;
 			}
 
-			$clauses[] = $wpdb->prepare( "{$column} = {$format}", $value ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-		}
+			$list = is_array( $value ) ? array_values( $value ) : array( $value );
 
-		return $clauses ? ' WHERE ' . implode( ' AND ', $clauses ) : '';
-	}
-
-	/**
-	 * Builds ORDER BY / LIMIT.
-	 *
-	 * @param array<string, mixed> $args { orderby, order, limit, offset }.
-	 * @return string
-	 */
-	protected function build_order_limit( array $args ) {
-		global $wpdb;
-
-		$sql = '';
-
-		if ( ! empty( $args['orderby'] ) && in_array( $args['orderby'], $this->columns, true ) ) {
-			$order = ( isset( $args['order'] ) && 'ASC' === strtoupper( $args['order'] ) ) ? 'ASC' : 'DESC';
-			$sql  .= " ORDER BY {$args['orderby']} {$order}";
-		}
-
-		if ( isset( $args['limit'] ) ) {
-			$sql .= $wpdb->prepare( ' LIMIT %d', max( 1, (int) $args['limit'] ) );
-			if ( ! empty( $args['offset'] ) ) {
-				$sql .= $wpdb->prepare( ' OFFSET %d', max( 0, (int) $args['offset'] ) );
+			if ( ! $list ) {
+				return null;
 			}
+
+			foreach ( $list as $index => $item ) {
+				if ( ! is_scalar( $item ) ) {
+					_doing_it_wrong( __METHOD__, esc_html( sprintf( 'Invalid value for column "%s".', $column ) ), '1.0.0' );
+					return null;
+				}
+				$list[ $index ] = is_bool( $item ) ? (int) $item : $item;
+			}
+
+			$lists[ $column ] = $list;
 		}
 
-		return $sql;
+		$width  = $lists ? max( array_map( 'count', $lists ) ) : 0;
+		$values = array();
+
+		foreach ( $lists as $column => $list ) {
+			$values[] = $column;
+			$values   = array_merge( $values, array_pad( $list, $width, end( $list ) ) );
+		}
+
+		foreach ( $nulls as $column ) {
+			$values[] = $column;
+		}
+
+		return array(
+			'lists'  => array_keys( $lists ),
+			'width'  => array_fill( 0, $width, 0 ),
+			'nulls'  => $nulls,
+			'values' => $values,
+		);
 	}
 
 	/**

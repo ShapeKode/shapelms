@@ -5,6 +5,7 @@
  * @var array $args { course }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -47,7 +48,7 @@ $shapelms_buy_url = apply_filters( 'shapelms_course_buy_url', add_query_arg( 'co
  */
 $shapelms_buy_label = (string) apply_filters( 'shapelms_course_buy_label', __( 'Buy now', 'shapelms' ), $shapelms_id );
 ?>
-<div class="shapelms-enroll-box" id="shapelms-enroll" <?php echo \ShapeLMS\Frontend\Frontend::data_attributes( array( 'course-id' => (string) $shapelms_id ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method. ?>>
+<div class="shapelms-enroll-box" id="shapelms-enroll" <?php \ShapeLMS\Frontend\Frontend::print_data_attributes( array( 'course-id' => (string) $shapelms_id ) ); ?>>
 	<?php
 	$shapelms_intro_html = $shapelms_course['intro_video'] ? \ShapeLMS\Frontend\VideoEmbed::html( $shapelms_course['intro_video'], $shapelms_course['title'], true ) : '';
 	?>
@@ -61,7 +62,7 @@ $shapelms_buy_label = (string) apply_filters( 'shapelms_course_buy_label', __( '
 			<span class="shapelms-play" aria-hidden="true"></span>
 			<span class="shapelms-enroll-box__preview-label"><?php esc_html_e( 'Preview this course', 'shapelms' ); ?></span>
 		</button>
-		<template id="shapelms-intro-video"><?php echo $shapelms_intro_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- iframe built with esc_url/esc_attr or oEmbed. ?></template>
+		<template id="shapelms-intro-video"><?php echo wp_kses( $shapelms_intro_html, \ShapeLMS\Frontend\VideoEmbed::allowed_html() ); ?></template>
 	<?php elseif ( $shapelms_course['image'] ) : ?>
 		<img class="shapelms-enroll-box__image" src="<?php echo esc_url( $shapelms_course['image'] ); ?>" alt="">
 	<?php endif; ?>
@@ -76,6 +77,9 @@ $shapelms_buy_label = (string) apply_filters( 'shapelms_course_buy_label', __( '
 			</p>
 			<?php if ( $shapelms_summary['completed'] ) : ?>
 				<p class="shapelms-notice shapelms-notice--success"><?php esc_html_e( 'You have completed this course.', 'shapelms' ); ?></p>
+				<?php if ( $shapelms_enroll->can_retake( $shapelms_user_id, $shapelms_id ) ) : ?>
+					<button type="button" class="shapelms-btn shapelms-btn--secondary shapelms-btn--block" data-shapelms-action="<?php echo esc_attr( 'enrollments/' . $shapelms_id . '/retake' ); ?>" data-reload="1" data-confirm="<?php esc_attr_e( 'Start this course over? Your lesson progress and quiz results reset.', 'shapelms' ); ?>"><?php esc_html_e( 'Retake this course', 'shapelms' ); ?></button>
+				<?php endif; ?>
 			<?php endif; ?>
 			<?php if ( $shapelms_resume ) : ?>
 				<a class="shapelms-btn shapelms-btn--primary shapelms-btn--block" href="<?php echo esc_url( (string) get_permalink( $shapelms_resume ) ); ?>">

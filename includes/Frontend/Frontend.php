@@ -24,6 +24,16 @@ use ShapeLMS\Services\ProgressService;
 class Frontend {
 
 	/**
+	 * Values the course archive filters accept from the URL; anything else is ignored.
+	 * Keep in step with the options in templates/parts/filters.php.
+	 */
+	const ARCHIVE_FILTERS = array(
+		'level'   => array( 'beginner', 'intermediate', 'advanced' ),
+		'price'   => array( 'free', 'paid' ),
+		'orderby' => array( 'title', 'price', 'popular' ),
+	);
+
+	/**
 	 * Enrollment.
 	 *
 	 * @var EnrollmentService
@@ -64,9 +74,34 @@ class Frontend {
 		add_filter( 'body_class', array( $this, 'body_class' ) );
 		add_action( 'pre_get_posts', array( $this, 'archive_query' ) );
 		add_action( 'pre_get_posts', array( $this, 'block_item_listings' ) );
+		add_action( 'loop_start', array( $this, 'prime_course_cards' ) );
 		// Themes such as Astra reset posts_per_page on every archive here, after pre_get_posts.
 		add_action( 'parse_tax_query', array( $this, 'archive_per_page' ), PHP_INT_MAX );
 		add_filter( 'shapelms_save_settings', array( ThemeCss::class, 'regenerate' ), 20 );
+	}
+
+	/**
+	 * Loads the data of every course card in a course loop at once (the course archive and
+	 * category pages, also with a theme's own archive template).
+	 *
+	 * @param \WP_Query $query Query whose loop starts.
+	 * @return void
+	 */
+	public function prime_course_cards( $query ) {
+		if ( ! $query instanceof \WP_Query || empty( $query->posts ) ) {
+			return;
+		}
+
+		$ids = array();
+		foreach ( $query->posts as $post ) {
+			if ( $post instanceof \WP_Post && PostTypes::COURSE === $post->post_type ) {
+				$ids[] = (int) $post->ID;
+			}
+		}
+
+		if ( count( $ids ) > 1 ) {
+			shapelms()->get( \ShapeLMS\Services\CourseService::class )->prime_cards( $ids );
+		}
 	}
 
 	/**
@@ -112,14 +147,26 @@ class Frontend {
 	 * @return string
 	 */
 	public function template_include( $template ) {
-		$file = '';
+		$file     = '';
+		$specific = array();
 
 		if ( is_singular( PostTypes::COURSE ) ) {
-			$file = post_password_required( get_queried_object_id() ) ? 'single-course-password.php' : 'single-course.php';
+			if ( post_password_required( get_queried_object_id() ) ) {
+				$file = 'single-course-password.php';
+			} else {
+				$file     = 'single-course.php';
+				$specific = self::slug_templates( 'single-course', get_queried_object() );
+			}
 		} elseif ( is_singular( Curriculum::item_post_types() ) ) {
 			$file = 'learn.php';
 		} elseif ( is_post_type_archive( PostTypes::COURSE ) || is_tax( array( Taxonomies::CATEGORY, Taxonomies::TAG ) ) ) {
 			$file = 'archive-course.php';
+
+			if ( is_tax( Taxonomies::CATEGORY ) ) {
+				$specific = array_merge( self::slug_templates( 'taxonomy-course-category', get_queried_object() ), array( 'taxonomy-course-category.php' ) );
+			} elseif ( is_tax( Taxonomies::TAG ) ) {
+				$specific = array_merge( self::slug_templates( 'taxonomy-course-tag', get_queried_object() ), array( 'taxonomy-course-tag.php' ) );
+			}
 		} elseif ( ( Pages::is_page( 'login' ) || Pages::is_page( 'register' ) ) && 'theme' !== shapelms_get_setting( 'general', 'auth_layout', 'standalone' ) ) {
 			$file = 'auth-page.php';
 		}
@@ -128,9 +175,60 @@ class Frontend {
 			return $template;
 		}
 
-		$theme = locate_template( 'shapelms/' . $file );
+		/**
+		 * Filters the template names tried for an LMS page, most specific first. The last one
+		 * is the plugin's own template; the theme can override any of them in its shapelms/
+		 * folder or in its root.
+		 *
+		 * @param string[] $templates Template names, e.g. single-course-{slug}.php, single-course.php.
+		 * @param string   $file      The plugin template used when the theme has none.
+		 */
+		$templates = (array) apply_filters( 'shapelms_page_templates', array_merge( $specific, array( $file ) ), $file );
+		$theme     = shapelms_locate_theme_template( $templates, true );
 
-		return $theme ? $theme : SHAPELMS_DIR . 'templates/' . $file;
+		if ( $theme ) {
+			return $theme;
+		}
+
+		// Block themes: the registered block templates (BlockTemplates) render course pages.
+		if ( in_array( $file, array( 'single-course.php', 'single-course-password.php', 'archive-course.php' ), true ) && BlockTemplates::active() ) {
+			return $template;
+		}
+
+		return SHAPELMS_DIR . 'templates/' . $file;
+	}
+
+	/**
+	 * Slug-specific template names for a post or term, like core's single-{slug}.php:
+	 * the decoded slug first, then the encoded one when the two differ.
+	 *
+	 * @param string                 $prefix File name prefix, e.g. "single-course".
+	 * @param \WP_Post|\WP_Term|null $object Queried object.
+	 * @return string[]
+	 */
+	private static function slug_templates( $prefix, $object ) {
+		if ( $object instanceof \WP_Post ) {
+			$slug = $object->post_name;
+		} elseif ( $object instanceof \WP_Term ) {
+			$slug = $object->slug;
+		} else {
+			return array();
+		}
+
+		if ( '' === $slug ) {
+			return array();
+		}
+
+		$names   = array();
+		$decoded = urldecode( $slug );
+
+		if ( $decoded !== $slug ) {
+			$names[] = $prefix . '-' . $decoded . '.php';
+		}
+
+		$names[] = $prefix . '-' . $slug . '.php';
+
+		return $names;
 	}
 
 	/**
@@ -139,14 +237,12 @@ class Frontend {
 	 * @return array<string, string> Keys: s, level, price, orderby, category.
 	 */
 	public static function active_filters() {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only GET filters.
 		$filters = array(
-			's'       => isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '',
-			'level'   => isset( $_GET['level'] ) ? sanitize_key( wp_unslash( $_GET['level'] ) ) : '',
-			'price'   => isset( $_GET['price'] ) ? sanitize_key( wp_unslash( $_GET['price'] ) ) : '',
-			'orderby' => isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : '',
+			's'       => shapelms_query_arg( 's' ),
+			'level'   => self::archive_filter( 'level' ),
+			'price'   => self::archive_filter( 'price' ),
+			'orderby' => self::archive_filter( 'orderby' ),
 		);
-		// phpcs:enable
 
 		$taxonomy = get_taxonomy( Taxonomies::CATEGORY );
 		if ( $taxonomy && $taxonomy->query_var ) {
@@ -162,6 +258,18 @@ class Frontend {
 	}
 
 	/**
+	 * One archive filter from the query string, or '' when its value is not an allowed option.
+	 *
+	 * @param string $name Filter name: a key of self::ARCHIVE_FILTERS.
+	 * @return string
+	 */
+	public static function archive_filter( $name ) {
+		$value = shapelms_query_key( $name );
+
+		return isset( self::ARCHIVE_FILTERS[ $name ] ) && in_array( $value, self::ARCHIVE_FILTERS[ $name ], true ) ? $value : '';
+	}
+
+	/**
 	 * Redirects users who cannot access a lesson or quiz.
 	 *
 	 * @return void
@@ -173,37 +281,28 @@ class Frontend {
 
 		$item_id   = get_queried_object_id();
 		$course_id = Curriculum::course_id_for( $item_id );
+		$user_id   = get_current_user_id();
+		$access    = $this->item_access( $user_id, $item_id );
 
-		if ( ! $course_id ) {
+		if ( 'open' === $access ) {
+			return;
+		}
+
+		if ( 'missing' === $access ) {
 			wp_safe_redirect( home_url( '/' ) );
 			exit;
 		}
 
-		$user_id = get_current_user_id();
-
-		if ( $user_id && $this->enrollment->can_access( $user_id, $course_id ) ) {
-			if ( $this->progress->is_locked( $user_id, $course_id, $item_id ) ) {
-				$resume = $this->progress->resume_item( $user_id, $course_id );
-				if ( ! $resume || $resume === $item_id || $this->progress->is_locked( $user_id, $course_id, $resume ) ) {
-					$resume = $course_id;
-				}
-				wp_safe_redirect( add_query_arg( 'shapelms_locked', '1', (string) get_permalink( $resume ) ) );
-				exit;
+		if ( 'locked' === $access ) {
+			$resume = $this->progress->resume_item( $user_id, $course_id );
+			if ( ! $resume || $resume === $item_id || $this->progress->is_locked( $user_id, $course_id, $resume ) ) {
+				$resume = $course_id;
 			}
-			return;
+			wp_safe_redirect( add_query_arg( 'shapelms_locked', '1', (string) get_permalink( $resume ) ) );
+			exit;
 		}
 
-		$is_preview = is_singular( PostTypes::LESSON ) && get_post_meta( $item_id, '_shapelms_preview', true );
-
-		if ( $is_preview && 'publish' === get_post_status( $course_id ) && ! post_password_required( $course_id ) ) {
-			return;
-		}
-
-		if ( \ShapeLMS\Services\CourseService::is_public_item( $course_id, Curriculum::type_of( (string) get_post_type( $item_id ) ) ) ) {
-			return;
-		}
-
-		if ( ! $user_id ) {
+		if ( 'login' === $access ) {
 			wp_safe_redirect( shapelms_login_url( (string) get_permalink( $item_id ) ) );
 			exit;
 		}
@@ -213,19 +312,56 @@ class Frontend {
 	}
 
 	/**
+	 * Whether a user may open a lesson, quiz or other curriculum item. The same rule guards the
+	 * item page and the files attached to it (see ProtectedFiles).
+	 *
+	 * Does not check the item's own post status: WordPress does that for the item page, and
+	 * ProtectedFiles checks it before serving a file.
+	 *
+	 * @param int $user_id User id (0 for a visitor).
+	 * @param int $item_id Item post id.
+	 * @return string open | locked (enrolled, not unlocked yet) | login | denied | missing (no course).
+	 */
+	public function item_access( $user_id, $item_id ) {
+		$user_id   = (int) $user_id;
+		$item_id   = (int) $item_id;
+		$course_id = Curriculum::course_id_for( $item_id );
+
+		if ( ! $course_id ) {
+			return 'missing';
+		}
+
+		if ( $user_id && $this->enrollment->can_access( $user_id, $course_id ) ) {
+			return $this->progress->is_locked( $user_id, $course_id, $item_id ) ? 'locked' : 'open';
+		}
+
+		$is_preview = PostTypes::LESSON === get_post_type( $item_id ) && get_post_meta( $item_id, '_shapelms_preview', true );
+
+		if ( $is_preview && 'publish' === get_post_status( $course_id ) && ! post_password_required( $course_id ) ) {
+			return 'open';
+		}
+
+		if ( \ShapeLMS\Services\CourseService::is_public_item( $course_id, Curriculum::type_of( (string) get_post_type( $item_id ) ) ) ) {
+			return 'open';
+		}
+
+		return $user_id ? 'denied' : 'login';
+	}
+
+	/**
 	 * A logged-out visitor on the checkout page: remember it, so signing in from anywhere
 	 * (even a theme menu link) brings them straight back to buy the course.
 	 *
 	 * @return void
 	 */
 	public function remember_checkout() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only.
-		if ( is_user_logged_in() || ! Pages::is_page( 'checkout' ) || empty( $_GET['course'] ) ) {
+		$course = shapelms_query_arg( 'course' );
+
+		if ( is_user_logged_in() || ! Pages::is_page( 'checkout' ) || '' === $course ) {
 			return;
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only.
-		Auth::remember_return( add_query_arg( 'course', sanitize_text_field( wp_unslash( $_GET['course'] ) ), Pages::get_url( 'checkout' ) ) );
+		Auth::remember_return( add_query_arg( 'course', rawurlencode( $course ), Pages::get_url( 'checkout' ) ) );
 	}
 
 	/**
@@ -236,8 +372,8 @@ class Frontend {
 	 * @return void
 	 */
 	public function continue_after_login() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only: this only redirects.
-		if ( ! is_singular( PostTypes::COURSE ) || ! is_user_logged_in() || empty( $_GET['shapelms_enroll'] ) ) {
+		// Read-only: this only redirects.
+		if ( ! is_singular( PostTypes::COURSE ) || ! is_user_logged_in() || ! shapelms_query_int( 'shapelms_enroll' ) ) {
 			return;
 		}
 
@@ -284,7 +420,16 @@ class Frontend {
 			wp_enqueue_style( 'shapelms-theme', $custom, array( 'shapelms-frontend' ), ThemeCss::version() );
 		}
 
-		wp_enqueue_script( 'shapelms-frontend', SHAPELMS_URL . 'assets/js/frontend.js', array( 'wp-i18n' ), SHAPELMS_VERSION, true );
+		wp_enqueue_script(
+			'shapelms-frontend',
+			SHAPELMS_URL . 'assets/js/frontend.js',
+			array( 'wp-i18n' ),
+			SHAPELMS_VERSION,
+			array(
+				'in_footer' => true,
+				'strategy'  => 'defer',
+			)
+		);
 		wp_set_script_translations( 'shapelms-frontend', 'shapelms', SHAPELMS_DIR . 'languages' );
 
 		/**
@@ -294,13 +439,13 @@ class Frontend {
 	}
 
 	/**
-	 * Data attributes for a front-end JS root (escaped). Replaces wp_localize_script.
+	 * Raw (unescaped) data values for a front-end JS root, without the data- prefix.
 	 *
-	 * @param array<string, string> $extra Extra attributes (without the data- prefix).
-	 * @return string
+	 * @param array<string, string> $extra Extra values.
+	 * @return array<string, string>
 	 */
-	public static function data_attributes( array $extra = array() ) {
-		$data = array_merge(
+	public static function data_values( array $extra = array() ) {
+		return array_merge(
 			array(
 				'rest-url'   => esc_url_raw( rest_url( 'shapelms/v1/' ) ),
 				'rest-nonce' => wp_create_nonce( 'wp_rest' ),
@@ -309,9 +454,30 @@ class Frontend {
 			),
 			$extra
 		);
+	}
 
+	/**
+	 * Prints the data attributes for a front-end JS root, escaping each one as it is printed.
+	 * Replaces wp_localize_script.
+	 *
+	 * @param array<string, string> $extra Extra attributes (without the data- prefix).
+	 * @return void
+	 */
+	public static function print_data_attributes( array $extra = array() ) {
+		foreach ( self::data_values( $extra ) as $key => $value ) {
+			echo ' data-' . esc_attr( $key ) . '="' . esc_attr( (string) $value ) . '"';
+		}
+	}
+
+	/**
+	 * Data attributes as an escaped string, for HTML that is returned (block render callbacks), never echoed.
+	 *
+	 * @param array<string, string> $extra Extra attributes (without the data- prefix).
+	 * @return string
+	 */
+	public static function data_attributes( array $extra = array() ) {
 		$out = '';
-		foreach ( $data as $key => $value ) {
+		foreach ( self::data_values( $extra ) as $key => $value ) {
 			$out .= sprintf( ' data-%s="%s"', esc_attr( $key ), esc_attr( (string) $value ) );
 		}
 
@@ -431,11 +597,9 @@ class Frontend {
 
 		$this->archive_per_page( $query );
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only filters.
-		$orderby = isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : '';
-		$level   = isset( $_GET['level'] ) ? sanitize_key( wp_unslash( $_GET['level'] ) ) : '';
-		$price   = isset( $_GET['price'] ) ? sanitize_key( wp_unslash( $_GET['price'] ) ) : '';
-		// phpcs:enable
+		$orderby = self::archive_filter( 'orderby' );
+		$level   = self::archive_filter( 'level' );
+		$price   = self::archive_filter( 'price' );
 
 		if ( 'title' === $orderby ) {
 			$query->set( 'orderby', 'title' );
@@ -451,7 +615,7 @@ class Frontend {
 
 		$meta = array();
 
-		if ( $level && 'all' !== $level ) {
+		if ( '' !== $level ) {
 			$meta[] = array(
 				'key'   => '_shapelms_level',
 				'value' => $level,

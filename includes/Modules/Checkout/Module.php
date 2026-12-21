@@ -19,6 +19,7 @@ use ShapeLMS\Core\Settings;
 use ShapeLMS\Core\Events;
 use ShapeLMS\Database\OrderRepository;
 use ShapeLMS\Services\CartService;
+use ShapeLMS\Services\Countries;
 use ShapeLMS\Services\CourseService;
 use ShapeLMS\Services\EnrollmentService;
 use ShapeLMS\Services\OrderService;
@@ -99,6 +100,8 @@ class Module extends AbstractModule {
 		add_action( 'template_redirect', array( $this, 'restrict_page' ) );
 		add_action( 'template_redirect', array( $this, 'restrict_cart_page' ) );
 		add_action( Events::COURSE_ENROLLED, array( $this, 'clear_enrolled_course' ), 10, 2 );
+		add_filter( 'shapelms_admin_screens', array( $this, 'admin_screen' ) );
+		add_filter( 'shapelms_admin_menu_groups', array( $this, 'admin_menu_group' ) );
 	}
 
 	/**
@@ -126,11 +129,10 @@ class Module extends AbstractModule {
 			return;
 		}
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only routing.
-		$current = add_query_arg( array_map( 'sanitize_text_field', wp_unslash( $_GET ) ), Pages::get_url( 'checkout' ) );
-		$order   = isset( $_GET['order'] );
-		$course  = isset( $_GET['course'] ) ? sanitize_text_field( wp_unslash( $_GET['course'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		// Read-only routing: where to send a visitor who opens the checkout page.
+		$current = add_query_arg( urlencode_deep( shapelms_query_args() ), Pages::get_url( 'checkout' ) );
+		$order   = shapelms_has_query_arg( 'order' );
+		$course  = shapelms_query_arg( 'course' );
 
 		if ( ! is_user_logged_in() ) {
 			$target = $order || $course ? shapelms_login_url( $current ) : (string) get_post_type_archive_link( PostTypes::COURSE );
@@ -203,6 +205,11 @@ class Module extends AbstractModule {
 		$saved = get_user_meta( $user_id, self::BILLING_META, true );
 
 		if ( is_array( $saved ) && $saved ) {
+			// Details saved before the country dropdown hold a name.
+			if ( isset( $saved['country'] ) ) {
+				$saved['country'] = Countries::code( (string) $saved['country'] );
+			}
+
 			return $saved;
 		}
 
@@ -234,6 +241,12 @@ class Module extends AbstractModule {
 			}
 
 			$billing[ $key ] = $value;
+		}
+
+		$billing['country'] = Countries::code( $billing['country'] );
+
+		if ( '' === $billing['country'] ) {
+			return new WP_Error( 'shapelms_billing', __( 'Choose your country.', 'shapelms' ), array( 'status' => 400 ) );
 		}
 
 		$billing['email'] = sanitize_email( $billing['email'] );
@@ -467,8 +480,8 @@ class Module extends AbstractModule {
 	 * @return object|null
 	 */
 	public static function viewed_order() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only; the secret key and the owner check protect it.
-		$key   = isset( $_GET['order'] ) ? sanitize_text_field( wp_unslash( $_GET['order'] ) ) : '';
+		// Read-only; the secret order key and the owner check below protect it.
+		$key   = shapelms_query_arg( 'order' );
 		$order = $key ? shapelms()->get( OrderRepository::class )->find_by_key( $key ) : null;
 
 		return $order && get_current_user_id() === (int) $order->user_id ? $order : null;
@@ -510,7 +523,16 @@ class Module extends AbstractModule {
 			}
 		}
 
-		wp_enqueue_script( 'shapelms-checkout', SHAPELMS_URL . 'assets/js/checkout.js', array( 'shapelms-frontend' ), SHAPELMS_VERSION, true );
+		wp_enqueue_script(
+			'shapelms-checkout',
+			SHAPELMS_URL . 'assets/js/checkout.js',
+			array( 'shapelms-frontend' ),
+			SHAPELMS_VERSION,
+			array(
+				'in_footer' => true,
+				'strategy'  => 'defer',
+			)
+		);
 		wp_set_script_translations( 'shapelms-checkout', 'shapelms', SHAPELMS_DIR . 'languages' );
 	}
 
@@ -558,12 +580,51 @@ class Module extends AbstractModule {
 						'sanitize_callback' => 'sanitize_key',
 					),
 					'billing'    => array(
-						'type'    => 'object',
-						'default' => array(),
+						'type'              => 'object',
+						'default'           => array(),
+						'validate_callback' => 'rest_validate_request_arg',
+						'sanitize_callback' => 'shapelms_rest_sanitize_text_map',
 					),
 					'terms'      => array(
 						'type'    => 'boolean',
 						'default' => false,
+					),
+					'coupon'     => array(
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			'shapelms/v1',
+			'/checkout/quote',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'quote' ),
+				'permission_callback' => 'is_user_logged_in',
+				'args'                => array(
+					'course_ids' => array(
+						'type'     => 'array',
+						'required' => true,
+						'items'    => array( 'type' => 'integer' ),
+					),
+					'coupon'     => array(
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'country'    => array(
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'state'      => array(
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
 					),
 				),
 			)
@@ -583,8 +644,10 @@ class Module extends AbstractModule {
 						'sanitize_callback' => 'sanitize_text_field',
 					),
 					'data'      => array(
-						'type'    => 'object',
-						'default' => array(),
+						'type'              => 'object',
+						'default'           => array(),
+						'validate_callback' => 'rest_validate_request_arg',
+						'sanitize_callback' => 'shapelms_rest_sanitize_plain_deep',
 					),
 				),
 			)
@@ -614,6 +677,13 @@ class Module extends AbstractModule {
 				'methods'             => WP_REST_Server::DELETABLE,
 				'callback'            => array( $this, 'remove_from_cart' ),
 				'permission_callback' => 'is_user_logged_in',
+				'args'                => array(
+					'course_id' => array(
+						'type'              => 'integer',
+						'required'          => true,
+						'sanitize_callback' => 'absint',
+					),
+				),
 			)
 		);
 
@@ -687,7 +757,7 @@ class Module extends AbstractModule {
 		}
 
 		$service = shapelms()->get( OrderService::class );
-		$order   = $service->create( get_current_user_id(), array_map( 'intval', (array) $request->get_param( 'course_ids' ) ), $gateway_id, $billing );
+		$order   = $service->create( get_current_user_id(), array_map( 'intval', (array) $request->get_param( 'course_ids' ) ), $gateway_id, $billing, (string) $request->get_param( 'coupon' ) );
 
 		if ( is_wp_error( $order ) ) {
 			$order->add_data( array( 'status' => 400 ) );
@@ -733,6 +803,79 @@ class Module extends AbstractModule {
 			),
 			$payment
 		);
+	}
+
+	/**
+	 * What the order would cost with this coupon and billing address, for the checkout summary.
+	 * A coupon that cannot be used comes back as coupon_error, with the totals without it.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public function quote( WP_REST_Request $request ) {
+		$quote = shapelms()->get( OrderService::class )->quote(
+			get_current_user_id(),
+			array_map( 'intval', (array) $request->get_param( 'course_ids' ) ),
+			array(
+				'coupon'  => (string) $request->get_param( 'coupon' ),
+				'country' => (string) $request->get_param( 'country' ),
+				'state'   => (string) $request->get_param( 'state' ),
+			)
+		);
+
+		if ( is_wp_error( $quote ) ) {
+			$quote->add_data( array( 'status' => 400 ) );
+
+			return $quote;
+		}
+
+		$order = (object) array_merge( $quote, array( 'coupon_error' => null ) );
+		$total = (float) $quote['total'];
+		$gate  = $this->enabled_gateways();
+
+		return array(
+			'subtotal'     => $quote['subtotal'],
+			'discount'     => $quote['discount'],
+			'tax'          => $quote['tax'],
+			'total'        => $total,
+			'total_html'   => shapelms_format_price( $total ),
+			'coupon_code'  => $quote['coupon_code'],
+			'coupon_error' => $quote['coupon_error'] ? $quote['coupon_error']->get_error_message() : '',
+			'lines'        => OrderService::summary_lines( $order ),
+			'amount_minor' => isset( $gate['stripe'] ) && $gate['stripe'] instanceof StripeGateway ? (string) $gate['stripe']->minor( $total, \ShapeLMS\Services\CurrencyService::code() ) : '',
+		);
+	}
+
+	/**
+	 * Adds the Coupons screen while Native Checkout sells the courses.
+	 *
+	 * @param array<string, array{0: string, 1: string}> $screens Screens.
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public function admin_screen( $screens ) {
+		if ( self::is_active_engine() ) {
+			$screens['coupons'] = array( __( 'Coupons', 'shapelms' ), Capabilities::MANAGE );
+		}
+
+		return $screens;
+	}
+
+	/**
+	 * Puts Coupons right after Orders in the menu.
+	 *
+	 * @param array<int, string[]> $groups Menu groups.
+	 * @return array<int, string[]>
+	 */
+	public function admin_menu_group( $groups ) {
+		foreach ( $groups as $index => $group ) {
+			$at = array_search( 'orders', $group, true );
+			if ( false !== $at && ! in_array( 'coupons', $group, true ) ) {
+				array_splice( $groups[ $index ], (int) $at + 1, 0, array( 'coupons' ) );
+				break;
+			}
+		}
+
+		return $groups;
 	}
 
 	/**
@@ -865,8 +1008,7 @@ class Module extends AbstractModule {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function requested_courses() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only course selection.
-		$raw = isset( $_GET['course'] ) ? sanitize_text_field( wp_unslash( $_GET['course'] ) ) : '';
+		$raw = shapelms_query_arg( 'course' );
 		$ids = array_filter( array_map( 'absint', explode( ',', $raw ) ) );
 
 		if ( ! $ids ) {

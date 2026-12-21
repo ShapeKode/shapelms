@@ -224,14 +224,14 @@ class CoursesController extends RestController {
 	 */
 	public function list_courses( WP_REST_Request $request ) {
 		$args = array(
-			'search'   => $request->get_param( 'search' ),
-			'category' => $request->get_param( 'category' ),
-			'tag'      => $request->get_param( 'tag' ),
-			'level'    => $request->get_param( 'level' ),
-			'price'    => $request->get_param( 'price' ),
-			'orderby'  => $request->get_param( 'orderby' ),
-			'order'    => $request->get_param( 'order' ),
-			'per_page' => $request->get_param( 'per_page' ),
+			'search'    => $request->get_param( 'search' ),
+			'category'  => $request->get_param( 'category' ),
+			'tag'       => $request->get_param( 'tag' ),
+			'level'     => $request->get_param( 'level' ),
+			'price'     => $request->get_param( 'price' ),
+			'orderby'   => $request->get_param( 'orderby' ),
+			'order'     => $request->get_param( 'order' ),
+			'per_page'  => $request->get_param( 'per_page' ),
 			'page'      => $request->get_param( 'page' ),
 			'status'    => 'publish',
 			'date_from' => $request->get_param( 'date_from' ),
@@ -268,7 +268,8 @@ class CoursesController extends RestController {
 
 		if ( $can_edit ) {
 			foreach ( $result['items'] as &$item ) {
-				$item['edit_url'] = get_edit_post_link( $item['id'], 'raw' );
+				$item['edit_url']   = get_edit_post_link( $item['id'], 'raw' );
+				$item['can_delete'] = current_user_can( 'delete_post', $item['id'] );
 			}
 		}
 
@@ -449,8 +450,7 @@ class CoursesController extends RestController {
 				if ( ! isset( $definitions[ PostTypes::COURSE ][ $key ] ) ) {
 					continue;
 				}
-				$field = $definitions[ PostTypes::COURSE ][ $key ];
-				$value = isset( $field['sanitize'] ) ? call_user_func( $field['sanitize'], $value ) : $this->cast( $value, $field['type'] );
+				$value = Meta::sanitize_value( $key, $value, PostTypes::COURSE );
 				update_post_meta( $id, $key, wp_slash( $value ) );
 			}
 		}
@@ -461,7 +461,23 @@ class CoursesController extends RestController {
 		}
 		$tags = $request->get_param( 'tags' );
 		if ( is_array( $tags ) ) {
-			wp_set_object_terms( $id, array_map( 'sanitize_text_field', array_map( 'strval', $tags ) ), Taxonomies::TAG );
+			$names = array_values( array_filter( array_map( 'sanitize_text_field', array_map( 'strval', $tags ) ), static fn( $name ) => '' !== $name ) );
+			$tax   = get_taxonomy( Taxonomies::TAG );
+
+			// wp_set_object_terms() creates any tag that does not exist yet. Only users who may edit
+			// tags (managers) can create them; instructors can only pick existing ones, as in core's edit_post().
+			if ( ! $tax || ! current_user_can( $tax->cap->edit_terms ) ) {
+				$names = array_values(
+					array_filter(
+						$names,
+						static function ( $name ) {
+							return (bool) term_exists( $name, Taxonomies::TAG );
+						}
+					)
+				);
+			}
+
+			wp_set_object_terms( $id, $names, Taxonomies::TAG );
 		}
 
 		Curriculum::flush( $id );
@@ -553,26 +569,6 @@ class CoursesController extends RestController {
 		$update['edit_date']     = true;
 
 		return $update;
-	}
-
-	/**
-	 * Casts a scalar by type.
-	 *
-	 * @param mixed  $value Value.
-	 * @param string $type  Type.
-	 * @return mixed
-	 */
-	private function cast( $value, $type ) {
-		switch ( $type ) {
-			case 'integer':
-				return absint( $value );
-			case 'number':
-				return (float) $value;
-			case 'boolean':
-				return rest_sanitize_boolean( $value );
-			default:
-				return sanitize_text_field( (string) $value );
-		}
 	}
 
 	/**
@@ -741,18 +737,26 @@ class CoursesController extends RestController {
 		}
 
 		// Months that have courses, like the "All dates" menu on core list tables.
-		$where = $wpdb->prepare( "post_type = %s AND post_status NOT IN ('auto-draft', 'inherit')", PostTypes::COURSE );
+		// Managers see every course; instructors only their own ( restrict = 0 turns the id filter off ).
+		$restrict = 0;
+		$ids      = array( 0 );
 		if ( ! current_user_can( Capabilities::MANAGE ) ) {
-			$ids = array_map( 'intval', InstructorService::course_ids( get_current_user_id(), array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ) ) );
+			$restrict = 1;
+			$ids      = array_values( array_map( 'intval', InstructorService::course_ids( get_current_user_id(), array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ) ) ) );
 			if ( ! $ids ) {
 				return array(
 					'categories' => $categories,
 					'months'     => array(),
 				);
 			}
-			$where .= ' AND ID IN (' . implode( ',', $ids ) . ')';
 		}
-		$rows = $wpdb->get_results( "SELECT DISTINCT YEAR( post_date ) AS y, MONTH( post_date ) AS m FROM {$wpdb->posts} WHERE {$where} ORDER BY post_date DESC" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $where is prepared above; ids are integers.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- no core API lists post months for a post type and id set.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT DISTINCT YEAR( post_date ) AS y, MONTH( post_date ) AS m FROM {$wpdb->posts} WHERE post_type = %s AND post_status NOT IN ('auto-draft', 'inherit') AND ( %d = 0 OR ID IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') ) ORDER BY post_date DESC',
+				array_merge( array( PostTypes::COURSE, $restrict ), $ids )
+			)
+		);
 
 		$months = array();
 		foreach ( (array) $rows as $row ) {

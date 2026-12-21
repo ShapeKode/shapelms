@@ -111,14 +111,17 @@ class OrderService {
 	}
 
 	/**
-	 * The user's unpaid order with exactly these items, so trying again does not pile up orders.
+	 * The user's unpaid order with exactly these items, total and coupon, so trying again does
+	 * not pile up orders. A different total (another coupon or tax rate) is a new order, so a
+	 * payment started for the old amount can never complete the new one.
 	 *
-	 * @param int               $user_id User id.
-	 * @param array<int, array> $items   Items.
-	 * @param float             $total   Order total.
+	 * @param int               $user_id     User id.
+	 * @param array<int, array> $items       Items.
+	 * @param float             $total       Order total.
+	 * @param string            $coupon_code Coupon code, '' for none.
 	 * @return object|null
 	 */
-	private function unpaid_order( $user_id, array $items, $total ) {
+	private function unpaid_order( $user_id, array $items, $total, $coupon_code = '' ) {
 		$wanted = array_map( 'intval', wp_list_pluck( $items, 'course_id' ) );
 		sort( $wanted );
 
@@ -126,10 +129,7 @@ class OrderService {
 			array(
 				'user_id'    => (int) $user_id,
 				'status'     => array( 'pending', 'failed' ),
-				'trashed_at' => array(
-					'op'    => '=',
-					'value' => null,
-				),
+				'trashed_at' => null,
 			),
 			array(
 				'orderby' => 'id',
@@ -142,7 +142,7 @@ class OrderService {
 			$have = array_map( 'intval', wp_list_pluck( $this->orders->items( (int) $row->id ), 'course_id' ) );
 			sort( $have );
 
-			if ( $have === $wanted && abs( (float) $row->total - (float) $total ) < 0.001 ) {
+			if ( $have === $wanted && abs( (float) $row->total - (float) $total ) < 0.001 && (string) ( $row->coupon_code ?? '' ) === (string) $coupon_code ) {
 				return $row;
 			}
 		}
@@ -151,23 +151,14 @@ class OrderService {
 	}
 
 	/**
-	 * Creates a pending order for one or more courses.
+	 * The lines a user would buy: paid courses they can buy, or what an add-on sells.
 	 *
-	 * @param int    $user_id    Buyer.
-	 * @param int[]  $course_ids Courses.
-	 * @param string $gateway    Gateway id.
-	 * @param array  $billing    Billing details from checkout.
-	 * @return object|\WP_Error Order row.
+	 * @param int   $user_id    Buyer.
+	 * @param int[] $course_ids Requested ids.
+	 * @return array<int, array{course_id: int, title: string, price: float}>|\WP_Error
 	 */
-	public function create( $user_id, array $course_ids, $gateway, array $billing = array() ) {
-		$user = get_userdata( $user_id );
-
-		if ( ! $user ) {
-			return new \WP_Error( 'shapelms_invalid_user', __( 'User not found.', 'shapelms' ) );
-		}
-
-		$items    = array();
-		$subtotal = 0.0;
+	private function order_lines( $user_id, array $course_ids ) {
+		$items = array();
 
 		foreach ( array_unique( array_map( 'intval', $course_ids ) ) as $course_id ) {
 			/**
@@ -190,13 +181,11 @@ class OrderService {
 				continue;
 			}
 			if ( is_array( $custom ) ) {
-				$price     = max( 0.0, (float) ( $custom['price'] ?? 0 ) );
-				$items[]   = array(
+				$items[] = array(
 					'course_id' => isset( $custom['course_id'] ) ? (int) $custom['course_id'] : $course_id,
 					'title'     => sanitize_text_field( (string) ( $custom['title'] ?? get_the_title( $course_id ) ) ),
-					'price'     => $price,
+					'price'     => max( 0.0, (float) ( $custom['price'] ?? 0 ) ),
 				);
-				$subtotal += $price;
 				continue;
 			}
 
@@ -222,31 +211,135 @@ class OrderService {
 			if ( is_wp_error( $can ) ) {
 				return $can;
 			}
-			$items[]   = array(
+			$items[] = array(
 				'course_id' => $course_id,
 				'title'     => get_the_title( $course_id ),
-				'price'     => $pricing['current'],
+				'price'     => (float) $pricing['current'],
 			);
-			$subtotal += $pricing['current'];
 		}
 
 		if ( empty( $items ) ) {
 			return new \WP_Error( 'shapelms_empty_order', __( 'There is nothing to purchase.', 'shapelms' ) );
 		}
 
+		return $items;
+	}
+
+	/**
+	 * What an order would cost: lines, coupon discount, tax and total. Checkout shows this before
+	 * the buyer pays, and create() stores exactly this.
+	 *
+	 * @param int                  $user_id    Buyer.
+	 * @param int[]                $course_ids Requested ids.
+	 * @param array<string, mixed> $args       { coupon, country, state, exclude_order_id }.
+	 * @return array<string, mixed>|\WP_Error { items, subtotal, discount, coupon_code, coupon_error, tax, tax_rate, tax_inclusive, total }.
+	 */
+	public function quote( $user_id, array $course_ids, array $args = array() ) {
+		$items = $this->order_lines( $user_id, $course_ids );
+
+		if ( is_wp_error( $items ) ) {
+			return $items;
+		}
+
+		$subtotal     = round( (float) array_sum( wp_list_pluck( $items, 'price' ) ), 2 );
+		$coupon_code  = '';
+		$coupon_error = null;
+		$code         = CouponService::normalize_code( (string) ( $args['coupon'] ?? '' ) );
+
+		foreach ( $items as $key => $item ) {
+			$items[ $key ]['discount'] = 0.0;
+			$items[ $key ]['tax']      = 0.0;
+		}
+
+		if ( '' !== $code ) {
+			$coupons = shapelms()->get( CouponService::class );
+			$coupon  = $coupons->validate( $code, $user_id, $items, (int) ( $args['exclude_order_id'] ?? 0 ) );
+
+			if ( is_wp_error( $coupon ) ) {
+				$coupon_error = $coupon;
+			} else {
+				$coupon_code = (string) $coupon->code;
+				foreach ( $coupons->line_discounts( $coupon, $items ) as $key => $discount ) {
+					$items[ $key ]['discount'] = $discount;
+				}
+			}
+		}
+
+		$rate      = TaxService::rate_for( (string) ( $args['country'] ?? '' ), (string) ( $args['state'] ?? '' ) );
+		$inclusive = TaxService::inclusive();
+
+		foreach ( $items as $key => $item ) {
+			$items[ $key ]['tax'] = TaxService::tax_on( $item['price'] - $item['discount'], $rate );
+		}
+
+		$discount = round( (float) array_sum( wp_list_pluck( $items, 'discount' ) ), 2 );
+		$tax      = round( (float) array_sum( wp_list_pluck( $items, 'tax' ) ), 2 );
+
+		return array(
+			'items'         => $items,
+			'subtotal'      => $subtotal,
+			'discount'      => $discount,
+			'coupon_code'   => $coupon_code,
+			'coupon_error'  => $coupon_error,
+			'tax'           => $tax,
+			'tax_rate'      => $tax > 0 ? $rate : 0.0,
+			'tax_inclusive' => $inclusive,
+			'total'         => round( max( 0.0, $subtotal - $discount + ( $inclusive ? 0.0 : $tax ) ), 2 ),
+		);
+	}
+
+	/**
+	 * Creates a pending order for one or more courses.
+	 *
+	 * @param int    $user_id     Buyer.
+	 * @param int[]  $course_ids  Courses.
+	 * @param string $gateway     Gateway id.
+	 * @param array  $billing     Billing details from checkout.
+	 * @param string $coupon_code Coupon code the buyer entered.
+	 * @return object|\WP_Error Order row.
+	 */
+	public function create( $user_id, array $course_ids, $gateway, array $billing = array(), $coupon_code = '' ) {
+		$user = get_userdata( $user_id );
+
+		if ( ! $user ) {
+			return new \WP_Error( 'shapelms_invalid_user', __( 'User not found.', 'shapelms' ) );
+		}
+
+		$quote = $this->quote(
+			$user_id,
+			$course_ids,
+			array(
+				'coupon'  => $coupon_code,
+				'country' => $billing['country'] ?? '',
+				'state'   => $billing['state'] ?? '',
+			)
+		);
+
+		if ( is_wp_error( $quote ) ) {
+			return $quote;
+		}
+
+		// A code that stopped working since it was applied is not dropped silently.
+		if ( $quote['coupon_error'] ) {
+			return $quote['coupon_error'];
+		}
+
+		$items = $quote['items'];
+
 		/**
-		 * Filters order totals before creation (coupons hook here).
+		 * Filters order totals before creation.
 		 *
-		 * @param array $totals  { subtotal, discount, total }.
-		 * @param array $items   Items.
+		 * @param array $totals  { subtotal, discount, tax, total }.
+		 * @param array $items   Items, with each line's discount and tax.
 		 * @param int   $user_id User id.
 		 */
 		$totals = apply_filters(
 			'shapelms_order_totals',
 			array(
-				'subtotal' => $subtotal,
-				'discount' => 0.0,
-				'total'    => $subtotal,
+				'subtotal' => $quote['subtotal'],
+				'discount' => $quote['discount'],
+				'tax'      => $quote['tax'],
+				'total'    => $quote['total'],
 			),
 			$items,
 			$user_id
@@ -258,11 +351,21 @@ class OrderService {
 			'billing_name'  => ! empty( $billing['first_name'] ) ? trim( $billing['first_name'] . ' ' . ( $billing['last_name'] ?? '' ) ) : $user->display_name,
 			'billing'       => $billing ? (string) wp_json_encode( $billing ) : null,
 		);
+		$money = array(
+			'subtotal'      => (float) $totals['subtotal'],
+			'discount'      => (float) $totals['discount'],
+			'coupon_code'   => $quote['coupon_code'],
+			'tax'           => (float) ( $totals['tax'] ?? $quote['tax'] ),
+			'tax_rate'      => (float) $quote['tax_rate'],
+			'tax_inclusive' => $quote['tax_inclusive'] ? 1 : 0,
+			'total'         => max( 0, (float) $totals['total'] ),
+		);
 
-		$unpaid = $this->unpaid_order( $user_id, $items, max( 0, (float) $totals['total'] ) );
+		$unpaid = $this->unpaid_order( $user_id, $items, $money['total'], $quote['coupon_code'] );
 
 		if ( $unpaid ) {
-			$this->orders->update( (int) $unpaid->id, array_merge( $payer, array( 'status' => 'pending' ) ) );
+			$this->orders->update( (int) $unpaid->id, array_merge( $payer, $money, array( 'status' => 'pending' ) ) );
+			$this->orders->replace_items( (int) $unpaid->id, $items );
 
 			return $this->orders->find( (int) $unpaid->id );
 		}
@@ -270,14 +373,12 @@ class OrderService {
 		$order_id = $this->orders->insert(
 			array_merge(
 				$payer,
+				$money,
 				array(
 					'order_key'  => 'slms_' . wp_generate_password( 24, false ),
 					'user_id'    => (int) $user_id,
 					'status'     => 'pending',
 					'currency'   => CurrencyService::code(),
-					'subtotal'   => (float) $totals['subtotal'],
-					'discount'   => (float) $totals['discount'],
-					'total'      => max( 0, (float) $totals['total'] ),
 					'ip_address' => $this->client_ip(),
 					'created_at' => shapelms_now(),
 				)
@@ -289,7 +390,7 @@ class OrderService {
 		}
 
 		foreach ( $items as $item ) {
-			$this->orders->add_item( $order_id, $item['course_id'], $item['title'], $item['price'] );
+			$this->orders->add_item( $order_id, $item['course_id'], $item['title'], $item['price'], $item['discount'], $item['tax'] );
 		}
 
 		return $this->orders->find( $order_id );
@@ -309,14 +410,15 @@ class OrderService {
 			return false;
 		}
 
-		if ( 'completed' === $order->status ) {
+		// The gateway return and its webhook often arrive together: only the request that moves
+		// the status grants access, sends the email and fires the event.
+		if ( 'completed' === $order->status || ! $this->orders->claim_status( (int) $order->id, 'completed' ) ) {
 			return true;
 		}
 
 		$this->orders->update(
 			(int) $order->id,
 			array(
-				'status'         => 'completed',
 				'transaction_id' => $transaction_id ? sanitize_text_field( $transaction_id ) : $order->transaction_id,
 				'paid_at'        => shapelms_now(),
 			)
@@ -436,7 +538,6 @@ class OrderService {
 	/**
 	 * Admin status change.
 	 *
-	 * @param int    $order_id Order id.
 	 * Only the moves in TRANSITIONS are allowed; refunds use admin_refund().
 	 *
 	 * @param int    $order_id Order id.
@@ -587,8 +688,8 @@ class OrderService {
 			return null;
 		}
 
-		$notes   = self::notes( $order );
-		$entry   = array(
+		$notes = self::notes( $order );
+		$entry = array(
 			'time' => shapelms_now(),
 			'type' => in_array( $type, array( 'status', 'refund', 'note' ), true ) ? $type : 'note',
 			'text' => sanitize_textarea_field( (string) $text ),
@@ -735,7 +836,7 @@ class OrderService {
 	}
 
 	/**
-	 * Payment status of an order. Mirrors OrderRepository::PAYMENT_SQL.
+	 * Payment status of an order. Mirrors the payment filter SQL in OrderRepository::paginate().
 	 *
 	 * @param object $order Order row.
 	 * @return string paid|partially-refunded|unpaid|pending|failed|refunded.
@@ -758,6 +859,21 @@ class OrderService {
 	}
 
 	/**
+	 * What the buyer may see of their own order: no admin notes, no history (status entries
+	 * carry the admin's reasons) and no admin actions.
+	 *
+	 * @param object $order Order row.
+	 * @return array<string, mixed>
+	 */
+	public function to_customer_array( $order ) {
+		$data = $this->to_array( $order );
+
+		unset( $data['history'], $data['allowed'], $data['refundable'], $data['trashed_at'], $data['view'] );
+
+		return $data;
+	}
+
+	/**
 	 * API shape with items.
 	 *
 	 * @param object $order Order row.
@@ -773,6 +889,8 @@ class OrderService {
 				'title'      => $item->title,
 				'price'      => (float) $item->price,
 				'price_html' => shapelms_format_price( (float) $item->price ),
+				'discount'   => (float) ( $item->discount ?? 0 ),
+				'tax'        => (float) ( $item->tax ?? 0 ),
 				'url'        => get_permalink( (int) $item->course_id ),
 			);
 		}
@@ -784,7 +902,14 @@ class OrderService {
 			'status'         => $order->status,
 			'currency'       => $order->currency,
 			'subtotal'       => (float) $order->subtotal,
+			'subtotal_html'  => shapelms_format_price( (float) $order->subtotal ),
 			'discount'       => (float) $order->discount,
+			'discount_html'  => shapelms_format_price( (float) $order->discount ),
+			'coupon_code'    => (string) ( $order->coupon_code ?? '' ),
+			'tax'            => (float) ( $order->tax ?? 0 ),
+			'tax_html'       => shapelms_format_price( (float) ( $order->tax ?? 0 ) ),
+			'tax_rate'       => (float) ( $order->tax_rate ?? 0 ),
+			'tax_inclusive'  => ! empty( $order->tax_inclusive ),
 			'total'          => (float) $order->total,
 			'total_html'     => shapelms_format_price( (float) $order->total ),
 			'refunded'       => (float) ( $order->refunded_amount ?? 0 ),
@@ -805,6 +930,53 @@ class OrderService {
 			'refunded_at'    => $order->refunded_at,
 			'items'          => $items,
 		);
+	}
+
+	/**
+	 * The lines between an order's items and its total: subtotal, coupon discount and tax.
+	 * Empty when the order has neither, so plain orders look as before.
+	 *
+	 * @param object $order Order row.
+	 * @return array<int, array{label: string, amount: string}>
+	 */
+	public static function summary_lines( $order ) {
+		$discount = (float) $order->discount;
+		$tax      = (float) ( $order->tax ?? 0 );
+
+		if ( $discount <= 0 && $tax <= 0 ) {
+			return array();
+		}
+
+		$lines = array(
+			array(
+				'label'  => __( 'Subtotal', 'shapelms' ),
+				'amount' => shapelms_format_price( (float) $order->subtotal ),
+			),
+		);
+
+		if ( $discount > 0 ) {
+			$lines[] = array(
+				'label'  => ! empty( $order->coupon_code )
+					/* translators: %s: coupon code */
+					? sprintf( __( 'Discount (%s)', 'shapelms' ), $order->coupon_code )
+					: __( 'Discount', 'shapelms' ),
+				'amount' => '−' . shapelms_format_price( $discount ),
+			);
+		}
+
+		if ( $tax > 0 ) {
+			$rate    = rtrim( rtrim( number_format( (float) ( $order->tax_rate ?? 0 ), 4, '.', '' ), '0' ), '.' );
+			$lines[] = array(
+				'label'  => ! empty( $order->tax_inclusive )
+					/* translators: %s: tax rate in percent */
+					? sprintf( __( 'Includes tax (%s%%)', 'shapelms' ), $rate )
+					/* translators: %s: tax rate in percent */
+					: sprintf( __( 'Tax (%s%%)', 'shapelms' ), $rate ),
+				'amount' => shapelms_format_price( $tax ),
+			);
+		}
+
+		return $lines;
 	}
 
 	/**

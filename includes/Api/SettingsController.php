@@ -71,7 +71,7 @@ class SettingsController extends RestController {
 	 * @return array<string, mixed>
 	 */
 	public function get_settings() {
-		$schema = Settings::schema();
+		$schema = \ShapeLMS\Content\SlugConflicts::annotate_schema( Settings::schema() );
 
 		// Full webhook URLs for the Payments tab (the schema only holds the route, it is built before rewrites exist).
 		if ( ! empty( $schema['commerce']['gateways'] ) && is_array( $schema['commerce']['gateways'] ) ) {
@@ -95,15 +95,23 @@ class SettingsController extends RestController {
 	 * @return array<string, mixed>
 	 */
 	public function save_settings( WP_REST_Request $request ) {
-		$input = $request->get_param( 'settings' );
-		$saved = Settings::save( is_array( $input ) ? $input : array() );
+		$input  = $request->get_param( 'settings' );
+		$before = \ShapeLMS\Content\SlugConflicts::bases();
+		$saved  = Settings::save( is_array( $input ) ? $input : array() );
 
-		\ShapeLMS\Content\PostTypes::register_static();
-		flush_rewrite_rules();
+		// Old course, category and tag URLs keep working through a 301.
+		\ShapeLMS\Content\SlugRedirects::remember( $before );
+
+		// Flush on the next request, once every post type has registered with the new slugs.
+		// Flushing here would keep stale rules: Pro items (live lessons, assignments) registered
+		// their URLs under the old course slug on this request's init.
+		delete_option( 'shapelms_rewrite_version' );
 
 		return array(
 			'values' => Settings::for_client(),
 			'saved'  => (bool) $saved,
+			// Fresh conflict warnings for the slug fields.
+			'schema' => $this->get_settings()['schema'],
 		);
 	}
 

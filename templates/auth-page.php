@@ -2,9 +2,20 @@
 /**
  * Standalone Sign in / Sign up page (no theme header or footer).
  *
+ * The page is built from hooked sections (see includes/template-functions.php):
+ *
+ *     shapelms_auth_page_header   logo 10
+ *     shapelms_auth_page_content  sign in / sign up form 10
+ *     shapelms_auth_page_footer   "Back to {site}" link 10
+ *
+ * The forms themselves are auth/login.php, register.php, lost-password.php and reset.php, each
+ * with shapelms_before_{form}_form, shapelms_{form}_form_start, shapelms_{form}_form,
+ * shapelms_{form}_form_end and shapelms_after_{form}_form hooks.
+ *
  * Override: theme/shapelms/auth-page.php
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -12,12 +23,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use ShapeLMS\Core\Pages;
-use ShapeLMS\Frontend\Auth;
 
 the_post();
 
-$shapelms_view    = Pages::is_page( 'register' ) ? 'register' : 'login';
-$shapelms_logo_id = (int) get_theme_mod( 'custom_logo' );
+$shapelms_view = Pages::is_page( 'register' ) ? 'register' : 'login';
 ?>
 <!doctype html>
 <html <?php language_attributes(); ?>>
@@ -28,18 +37,29 @@ $shapelms_logo_id = (int) get_theme_mod( 'custom_logo' );
 </head>
 <body <?php body_class( 'shapelms-auth-body' ); ?>>
 <?php wp_body_open(); ?>
-<div class="shapelms shapelms-auth-page__wrap" <?php echo \ShapeLMS\Frontend\Frontend::data_attributes(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method. ?>>
-	<a class="shapelms-auth-page__logo" href="<?php echo esc_url( home_url( '/' ) ); ?>">
-		<?php if ( $shapelms_logo_id ) : ?>
-			<?php echo wp_kses_post( wp_get_attachment_image( $shapelms_logo_id, 'medium', false, array( 'alt' => get_bloginfo( 'name' ) ) ) ); ?>
-		<?php else : ?>
-			<?php bloginfo( 'name' ); ?>
-		<?php endif; ?>
-	</a>
+<div class="shapelms shapelms-auth-page__wrap" <?php \ShapeLMS\Frontend\Frontend::print_data_attributes(); ?>>
+	<?php
+	/**
+	 * Top of the Sign in / Sign up page (logo).
+	 *
+	 * @param string $view login|register.
+	 */
+	do_action( 'shapelms_auth_page_header', $shapelms_view );
 
-	<?php echo Auth::render( $shapelms_view ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template output, escaped inside. ?>
+	/**
+	 * Main area of the Sign in / Sign up page (the form).
+	 *
+	 * @param string $view login|register.
+	 */
+	do_action( 'shapelms_auth_page_content', $shapelms_view );
 
-	<p class="shapelms-auth-page__back"><a href="<?php echo esc_url( home_url( '/' ) ); ?>">&larr; <?php echo esc_html( sprintf( /* translators: %s: site name */ __( 'Back to %s', 'shapelms' ), get_bloginfo( 'name' ) ) ); ?></a></p>
+	/**
+	 * Bottom of the Sign in / Sign up page ("Back to" link).
+	 *
+	 * @param string $view login|register.
+	 */
+	do_action( 'shapelms_auth_page_footer', $shapelms_view );
+	?>
 </div>
 <?php wp_footer(); ?>
 </body>

@@ -126,15 +126,16 @@ class Module extends AbstractModule {
 			$username = '';
 			$email    = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
 			$name     = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
-			$password = isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- passwords are not sanitized.
+			$password = isset( $_POST['password'] ) ? sanitize_text_field( wp_unslash( $_POST['password'] ) ) : '';
 
 			if ( ! is_email( $email ) ) {
 				$errors->add( 'email', __( 'Please enter a valid email address.', 'shapelms' ) );
 			} elseif ( email_exists( $email ) ) {
 				$errors->add( 'email', __( 'An account with this email already exists. Please log in first.', 'shapelms' ) );
 			}
-			if ( strlen( $password ) < 8 ) {
-				$errors->add( 'password', __( 'Password must be at least 8 characters.', 'shapelms' ) );
+			$password_error = \ShapeLMS\Frontend\Auth::password_error( $password );
+			if ( '' !== $password_error ) {
+				$errors->add( 'password', $password_error );
 			}
 			if ( ! $name ) {
 				$errors->add( 'name', __( 'Please enter your name.', 'shapelms' ) );
@@ -193,7 +194,15 @@ class Module extends AbstractModule {
 
 		if ( $errors->has_errors() ) {
 			set_transient( 'shapelms_reg_errors_' . ( $user_id ? $user_id : md5( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ?? '' ) ) ) ), $errors->get_error_messages(), 60 );
-			wp_safe_redirect( add_query_arg( 'registered', 'error', wp_get_referer() ? wp_get_referer() : home_url( '/' ) ) );
+
+			/*
+			 * Back to the page the form was sent from (the signup page, or any page with the block),
+			 * where errors() shows them. wp_get_referer() is false for a form that posts to its own
+			 * page, which sent visitors to the home page, so use the raw referer and validate it.
+			 */
+			$signup_url = \ShapeLMS\Core\Pages::get_url( 'instructor_register' );
+			$back       = wp_validate_redirect( (string) wp_get_raw_referer(), $signup_url );
+			wp_safe_redirect( add_query_arg( 'registered', 'error', remove_query_arg( 'registered', $back ? $back : $signup_url ) ) );
 			exit;
 		}
 

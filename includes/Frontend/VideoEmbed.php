@@ -84,6 +84,93 @@ class VideoEmbed {
 	}
 
 	/**
+	 * Tags and attributes a video player may use: our iframes, wp_video_shortcode() output
+	 * and provider oEmbed markup. Used with wp_kses() when the player HTML is printed.
+	 *
+	 * @return array<string, array<string, bool>>
+	 */
+	public static function allowed_html() {
+		$common = array(
+			'class' => true,
+			'id'    => true,
+			'style' => true,
+		);
+
+		$allowed = array(
+			'iframe' => array_merge(
+				$common,
+				array(
+					'src'             => true,
+					'width'           => true,
+					'height'          => true,
+					'title'           => true,
+					'allow'           => true,
+					'allowfullscreen' => true,
+					'frameborder'     => true,
+					'loading'         => true,
+					'referrerpolicy'  => true,
+					'sandbox'         => true,
+					'name'            => true,
+				)
+			),
+			'video'  => array_merge(
+				$common,
+				array(
+					'src'         => true,
+					'width'       => true,
+					'height'      => true,
+					'poster'      => true,
+					'preload'     => true,
+					'controls'    => true,
+					'autoplay'    => true,
+					'loop'        => true,
+					'muted'       => true,
+					'playsinline' => true,
+				)
+			),
+			'source' => array(
+				'src'  => true,
+				'type' => true,
+			),
+			'track'  => array(
+				'src'     => true,
+				'kind'    => true,
+				'srclang' => true,
+				'label'   => true,
+				'default' => true,
+			),
+			'div'    => $common,
+			'span'   => $common,
+			'p'      => $common,
+			'a'      => array_merge(
+				$common,
+				array(
+					'href'   => true,
+					'target' => true,
+					'rel'    => true,
+					'title'  => true,
+				)
+			),
+			'img'    => array_merge(
+				$common,
+				array(
+					'src'    => true,
+					'alt'    => true,
+					'width'  => true,
+					'height' => true,
+				)
+			),
+		);
+
+		/**
+		 * Filters the HTML allowed in printed video players.
+		 *
+		 * @param array $allowed wp_kses() allowed tags.
+		 */
+		return (array) apply_filters( 'shapelms_video_allowed_html', $allowed );
+	}
+
+	/**
 	 * Best-effort embed HTML: direct iframe for YouTube/Vimeo, otherwise oEmbed.
 	 *
 	 * @param string $url      URL.

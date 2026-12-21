@@ -77,7 +77,7 @@ export default function Reports( { config } ) {
 		if ( ! rows ) {
 			return;
 		}
-		const header = [ 'Course', 'Students', 'Completed', 'Completion rate', 'Rating', 'Reviews' ];
+		const header = [ __( 'Course', 'shapelms' ), __( 'Students', 'shapelms' ), __( 'Completed', 'shapelms' ), __( 'Completion rate', 'shapelms' ), __( 'Rating', 'shapelms' ), __( 'Reviews', 'shapelms' ) ].map( ( v ) => `"${ v.replace( /"/g, '""' ) }"` );
 		const lines = rows.map( ( r ) => [ r.title, r.students, r.completed, r.completion_rate + '%', r.rating, r.reviews ].map( ( v ) => `"${ String( v ).replace( /"/g, '""' ) }"` ).join( ',' ) );
 		const blob = new Blob( [ [ header.join( ',' ), ...lines ].join( '\n' ) ], { type: 'text/csv' } );
 		const a = document.createElement( 'a' );

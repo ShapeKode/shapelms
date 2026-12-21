@@ -29,6 +29,13 @@ class CourseService {
 	private $enrollments;
 
 	/**
+	 * Student counts loaded by prime_cards(), by course id.
+	 *
+	 * @var array<int, int>
+	 */
+	private $primed_counts = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param EnrollmentRepository $enrollments Enrollments.
@@ -94,9 +101,51 @@ class CourseService {
 	 * @return int
 	 */
 	public function student_count( $course_id ) {
+		$course_id = (int) $course_id;
+
+		if ( isset( $this->primed_counts[ $course_id ] ) ) {
+			return $this->primed_counts[ $course_id ];
+		}
+
 		$counts = $this->enrollments->counts_for_courses( array( $course_id ) );
 
 		return isset( $counts[ $course_id ] ) ? $counts[ $course_id ] : 0;
+	}
+
+	/**
+	 * Loads what course cards need for several courses at once (student counts, curricula,
+	 * meta and featured images), so a grid of cards costs a handful of queries, not a few
+	 * per card. Call it before rendering a list of cards.
+	 *
+	 * @param int[] $course_ids Course ids.
+	 * @return void
+	 */
+	public function prime_cards( array $course_ids ) {
+		$course_ids = array_values( array_filter( array_unique( array_map( 'intval', $course_ids ) ) ) );
+
+		if ( ! $course_ids ) {
+			return;
+		}
+
+		_prime_post_caches( $course_ids, true, true );
+
+		$counts = $this->enrollments->counts_for_courses( $course_ids );
+		foreach ( $course_ids as $course_id ) {
+			$this->primed_counts[ $course_id ] = isset( $counts[ $course_id ] ) ? (int) $counts[ $course_id ] : 0;
+		}
+
+		Curriculum::prime( $course_ids );
+
+		$thumbnails = array();
+		foreach ( $course_ids as $course_id ) {
+			$thumbnail = (int) get_post_meta( $course_id, '_thumbnail_id', true );
+			if ( $thumbnail ) {
+				$thumbnails[] = $thumbnail;
+			}
+		}
+		if ( $thumbnails ) {
+			_prime_post_caches( $thumbnails, false, true );
+		}
 	}
 
 	/**
@@ -108,7 +157,14 @@ class CourseService {
 	public function is_full( $course_id ) {
 		$max = (int) get_post_meta( $course_id, '_shapelms_max_students', true );
 
-		return $max > 0 && $this->student_count( $course_id ) >= $max;
+		if ( $max <= 0 ) {
+			return false;
+		}
+
+		// Always a fresh count: a seat check must not use counts primed for display.
+		$counts = $this->enrollments->counts_for_courses( array( (int) $course_id ) );
+
+		return ( isset( $counts[ (int) $course_id ] ) ? $counts[ (int) $course_id ] : 0 ) >= $max;
 	}
 
 	/**
@@ -454,6 +510,8 @@ class CourseService {
 
 		$query = new \WP_Query( $query_args );
 		$items = array();
+
+		$this->prime_cards( wp_list_pluck( $query->posts, 'ID' ) );
 
 		foreach ( $query->posts as $post ) {
 			$items[] = $this->to_array( $post->ID, false );

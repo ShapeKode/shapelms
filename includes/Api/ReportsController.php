@@ -52,12 +52,12 @@ class ReportsController extends RestController {
 		$args = array(
 			'from'      => array(
 				'type'              => 'string',
-				'default'           => gmdate( 'Y-m-d', strtotime( '-29 days' ) ),
+				'default'           => wp_date( 'Y-m-d', strtotime( '-29 days' ) ),
 				'sanitize_callback' => array( $this, 'sanitize_date' ),
 			),
 			'to'        => array(
 				'type'              => 'string',
-				'default'           => gmdate( 'Y-m-d' ),
+				'default'           => wp_date( 'Y-m-d' ),
 				'sanitize_callback' => array( $this, 'sanitize_date' ),
 			),
 			'course_id' => $this->id_arg( false ),

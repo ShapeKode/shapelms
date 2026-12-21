@@ -37,6 +37,7 @@ class Blocks {
 			'instructor-registration' => array( __CLASS__, 'render_instructor_registration' ),
 			'login'                   => array( __CLASS__, 'render_login' ),
 			'register'                => array( __CLASS__, 'render_register' ),
+			'course-page'             => array( __CLASS__, 'render_course_page' ),
 		);
 	}
 
@@ -131,6 +132,18 @@ class Blocks {
 	 * @return string
 	 */
 	public static function render_course_grid( $attributes = array() ) {
+		ob_start();
+		self::output_course_grid( $attributes );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Prints the course grid. Every value is escaped where it is printed; cards come from templates.
+	 *
+	 * @param array $attributes See render_course_grid().
+	 * @return void
+	 */
+	public static function output_course_grid( $attributes = array() ) {
 		$attributes = wp_parse_args(
 			(array) $attributes,
 			array(
@@ -167,7 +180,7 @@ class Blocks {
 				)
 			);
 			if ( ! $featured ) {
-				return '';
+				return;
 			}
 			$args['ids'] = $featured;
 		}
@@ -175,17 +188,21 @@ class Blocks {
 		$result = shapelms()->get( CourseService::class )->query( $args );
 
 		if ( ! $result['items'] ) {
-			return '<div class="shapelms shapelms-empty">' . esc_html__( 'No courses found.', 'shapelms' ) . '</div>';
+			echo '<div class="shapelms shapelms-empty">' . esc_html__( 'No courses found.', 'shapelms' ) . '</div>';
+			return;
 		}
 
 		$columns = max( 1, min( 4, (int) $attributes['columns'] ) );
-		$html    = sprintf( '<div class="shapelms shapelms-grid shapelms-grid--%d"%s>', $columns, \ShapeLMS\Frontend\Frontend::data_attributes() );
+
+		echo '<div class="shapelms shapelms-grid shapelms-grid--' . esc_attr( (string) $columns ) . '"';
+		\ShapeLMS\Frontend\Frontend::print_data_attributes();
+		echo '>';
 
 		foreach ( $result['items'] as $course ) {
-			$html .= shapelms_get_template( 'parts/course-card.php', array( 'course_id' => $course['id'] ), false );
+			shapelms_get_template( 'parts/course-card.php', array( 'course_id' => $course['id'] ) );
 		}
 
-		return $html . '</div>';
+		echo '</div>';
 	}
 
 	/**
@@ -231,15 +248,29 @@ class Blocks {
 	 * @return string
 	 */
 	public static function render_enroll_button( $attributes = array() ) {
+		ob_start();
+		self::output_enroll_button( $attributes );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Prints the same markup as render_enroll_button(); the template escapes everything it prints.
+	 *
+	 * @param array $attributes { courseId }.
+	 * @return void
+	 */
+	public static function output_enroll_button( $attributes = array() ) {
 		$course_id = self::course_id( (array) $attributes );
 
 		if ( ! $course_id ) {
-			return '';
+			return;
 		}
 
 		$course = shapelms()->get( CourseService::class )->to_array( $course_id, false );
 
-		return '<div class="shapelms">' . shapelms_get_template( 'parts/enroll-box.php', array( 'course' => $course ), false ) . '</div>';
+		echo '<div class="shapelms">';
+		shapelms_get_template( 'parts/enroll-box.php', array( 'course' => $course ) );
+		echo '</div>';
 	}
 
 	/**
@@ -249,15 +280,29 @@ class Blocks {
 	 * @return string
 	 */
 	public static function render_curriculum( $attributes = array() ) {
+		ob_start();
+		self::output_curriculum( $attributes );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Prints the same markup as render_curriculum(); the template escapes everything it prints.
+	 *
+	 * @param array $attributes { courseId }.
+	 * @return void
+	 */
+	public static function output_curriculum( $attributes = array() ) {
 		$course_id = self::course_id( (array) $attributes );
 
 		if ( ! $course_id ) {
-			return '';
+			return;
 		}
 
 		$course = shapelms()->get( CourseService::class )->to_array( $course_id, true );
 
-		return '<div class="shapelms">' . shapelms_get_template( 'parts/curriculum.php', array( 'course' => $course ), false ) . '</div>';
+		echo '<div class="shapelms">';
+		shapelms_get_template( 'parts/curriculum.php', array( 'course' => $course ) );
+		echo '</div>';
 	}
 
 	/**
@@ -312,5 +357,32 @@ class Blocks {
 	 */
 	public static function render_register() {
 		return '<div class="shapelms shapelms-wrap">' . \ShapeLMS\Frontend\Auth::render( 'register' ) . '</div>';
+	}
+
+	/**
+	 * Course page body for block theme templates: the single course (or its password form)
+	 * or the course archive, built from the same hooked sections as the classic templates.
+	 *
+	 * @param array $attributes Attributes: template ("single-course" or "archive-course").
+	 * @return string
+	 */
+	public static function render_course_page( $attributes ) {
+		$template = isset( $attributes['template'] ) ? (string) $attributes['template'] : 'single-course';
+
+		if ( 'archive-course' === $template ) {
+			if ( ! is_post_type_archive( PostTypes::COURSE ) && ! is_tax( array( \ShapeLMS\Content\Taxonomies::CATEGORY, \ShapeLMS\Content\Taxonomies::TAG ) ) ) {
+				return '';
+			}
+
+			$file = 'content-archive-course.php';
+		} else {
+			if ( ! is_singular( PostTypes::COURSE ) ) {
+				return '';
+			}
+
+			$file = post_password_required( get_queried_object_id() ) ? 'content-single-course-password.php' : 'content-single-course.php';
+		}
+
+		return '<div ' . get_block_wrapper_attributes() . '>' . shapelms_get_template( $file, array(), false ) . '</div>';
 	}
 }

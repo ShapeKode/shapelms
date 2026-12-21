@@ -26,7 +26,7 @@ class Admin {
 	 * Sortable columns => SQL.
 	 */
 	const SORTABLE = array(
-		'date'    => 'q.comment_date_gmt',
+		'date'    => 'comment_date_gmt',
 		'replies' => 'replies',
 	);
 
@@ -216,59 +216,40 @@ class Admin {
 	}
 
 	/**
-	 * WHERE clauses for top-level questions (alias q), without the status filter.
+	 * Replacements for the shared question filter (alias q) in prepare():
+	 * "q.comment_type = %s AND q.comment_parent = 0 AND q.comment_approved = '1'
+	 *  AND ( %d = 0 OR q.comment_post_ID = %d ) AND ( %d = 0 OR q.comment_post_ID IN (...) )
+	 *  AND ( %s = '' OR q.comment_content LIKE %s OR q.comment_author LIKE %s OR q.comment_author_email LIKE %s )".
+	 * A 0 / '' value turns that filter off ( 0 = 0 and '' = '' are always true ).
 	 *
 	 * @param int    $course_id Course filter (0 = all).
 	 * @param string $search    Search text.
-	 * @return string[]|null Null when the user can see no course at all.
+	 * @return array{ids: int[], values: array<int, int|string>}|null Null when the user can see none of it.
 	 */
-	private static function base_where( $course_id, $search ) {
+	private static function filter( $course_id, $search ) {
 		global $wpdb;
 
-		$where = array(
-			$wpdb->prepare( 'q.comment_type = %s', Module::TYPE ),
-			'q.comment_parent = 0',
-			"q.comment_approved = '1'",
-		);
+		$course_id = (int) $course_id;
+		$courses   = self::visible_courses();
 
-		$courses = self::visible_courses();
-
-		if ( $course_id ) {
-			if ( null !== $courses && ! in_array( (int) $course_id, $courses, true ) ) {
-				return null;
-			}
-			$where[] = $wpdb->prepare( 'q.comment_post_ID = %d', $course_id );
-		} elseif ( null !== $courses ) {
-			if ( ! $courses ) {
-				return null;
-			}
-			$where[] = 'q.comment_post_ID IN (' . implode( ',', array_map( 'intval', $courses ) ) . ')';
+		if ( null !== $courses && ( ! $courses || ( $course_id && ! in_array( $course_id, $courses, true ) ) ) ) {
+			return null;
 		}
 
-		if ( '' !== $search ) {
-			$like    = '%' . $wpdb->esc_like( $search ) . '%';
-			$where[] = $wpdb->prepare( '(q.comment_content LIKE %s OR q.comment_author LIKE %s OR q.comment_author_email LIKE %s)', $like, $like, $like );
-		}
+		$restrict = null === $courses ? 0 : 1;
+		$ids      = null === $courses ? array( 0 ) : array_values( $courses );
+		$like     = '%' . $wpdb->esc_like( $search ) . '%';
 
-		return $where;
-	}
-
-	/**
-	 * SQL: whether someone other than the asker replied to question q.
-	 *
-	 * @return string
-	 */
-	private static function answered_sql() {
-		global $wpdb;
-
-		return $wpdb->prepare(
-			"EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id)",
-			Module::TYPE
+		return array(
+			'ids'    => $ids,
+			'values' => array_merge( array( Module::TYPE, $course_id, $course_id, $restrict ), $ids, array( $search, $like, $like, $like ) ),
 		);
 	}
 
 	/**
 	 * Paginated questions with counts per status.
+	 *
+	 * "Answered" means someone other than the asker replied.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return \WP_REST_Response
@@ -276,46 +257,104 @@ class Admin {
 	public function list_questions( WP_REST_Request $request ) {
 		global $wpdb;
 
-		$per_page = (int) $request->get_param( 'per_page' );
-		$page     = (int) $request->get_param( 'page' );
-		$where    = self::base_where( (int) $request->get_param( 'course_id' ), (string) $request->get_param( 'search' ) );
+		$per_page = max( 1, (int) $request->get_param( 'per_page' ) );
+		$page     = max( 1, (int) $request->get_param( 'page' ) );
+		$filter   = self::filter( (int) $request->get_param( 'course_id' ), (string) $request->get_param( 'search' ) );
 		$counts   = array(
 			'all'        => 0,
 			'unanswered' => 0,
 			'answered'   => 0,
 		);
 
-		if ( null === $where ) {
+		if ( null === $filter ) {
 			return self::response( array(), 0, $per_page, $counts );
 		}
 
-		$answered  = self::answered_sql();
-		$where_sql = implode( ' AND ', $where );
+		$ids = $filter['ids'];
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- fragments are prepared above.
-		$row                    = $wpdb->get_row( "SELECT COUNT(*) AS all_count, COALESCE(SUM({$answered}),0) AS answered FROM {$wpdb->comments} q WHERE {$where_sql}" );
-		$counts['all']          = (int) ( $row->all_count ?? 0 );
-		$counts['answered']     = (int) ( $row->answered ?? 0 );
-		$counts['unanswered']   = $counts['all'] - $counts['answered'];
-		$status                 = (string) $request->get_param( 'status' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- live admin list; no core API counts answered questions.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS all_count,
+					COALESCE(SUM(EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id)),0) AS answered
+				FROM {$wpdb->comments} q
+				WHERE q.comment_type = %s AND q.comment_parent = 0 AND q.comment_approved = '1'
+				AND ( %d = 0 OR q.comment_post_ID = %d )
+				AND ( %d = 0 OR q.comment_post_ID IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ") )
+				AND ( %s = '' OR q.comment_content LIKE %s OR q.comment_author LIKE %s OR q.comment_author_email LIKE %s )",
+				array_merge( array( Module::TYPE ), $filter['values'] )
+			)
+		);
 
-		if ( 'answered' === $status ) {
-			$where[] = $answered;
-		} elseif ( 'unanswered' === $status ) {
-			$where[] = "NOT {$answered}";
+		$counts['all']        = (int) ( $row->all_count ?? 0 );
+		$counts['answered']   = (int) ( $row->answered ?? 0 );
+		$counts['unanswered'] = $counts['all'] - $counts['answered'];
+
+		$status  = (string) $request->get_param( 'status' );
+		$status  = in_array( $status, array( 'answered', 'unanswered' ), true ) ? $status : '';
+		$orderby = self::SORTABLE[ $request->get_param( 'orderby' ) ] ?? self::SORTABLE['date'];
+		$offset  = ( $page - 1 ) * $per_page;
+
+		// Base filter, then the status filter ( '' turns it off ).
+		$values = array_merge( $filter['values'], array( $status, $status, Module::TYPE, $status, Module::TYPE ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- live admin list.
+		$total = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->comments} q
+				WHERE q.comment_type = %s AND q.comment_parent = 0 AND q.comment_approved = '1'
+				AND ( %d = 0 OR q.comment_post_ID = %d )
+				AND ( %d = 0 OR q.comment_post_ID IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ") )
+				AND ( %s = '' OR q.comment_content LIKE %s OR q.comment_author LIKE %s OR q.comment_author_email LIKE %s )
+				AND ( %s = ''
+					OR ( %s = 'answered' AND EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) )
+					OR ( %s = 'unanswered' AND NOT EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) ) )",
+				$values
+			)
+		);
+
+		// Reply count and answered flag, then the filters, then sort column (whitelisted), page size and offset.
+		$values = array_merge( array( Module::TYPE, Module::TYPE ), $values, array( $orderby, $per_page, $offset ) );
+
+		if ( 'ASC' === $request->get_param( 'order' ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- live admin list.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT q.*,
+						(SELECT COUNT(*) FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1') AS replies,
+						EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) AS answered
+					FROM {$wpdb->comments} q
+					WHERE q.comment_type = %s AND q.comment_parent = 0 AND q.comment_approved = '1'
+					AND ( %d = 0 OR q.comment_post_ID = %d )
+					AND ( %d = 0 OR q.comment_post_ID IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ") )
+					AND ( %s = '' OR q.comment_content LIKE %s OR q.comment_author LIKE %s OR q.comment_author_email LIKE %s )
+					AND ( %s = ''
+						OR ( %s = 'answered' AND EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) )
+						OR ( %s = 'unanswered' AND NOT EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) ) )
+					ORDER BY %i ASC, q.comment_ID ASC LIMIT %d OFFSET %d",
+					$values
+				)
+			);
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- live admin list.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT q.*,
+						(SELECT COUNT(*) FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1') AS replies,
+						EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) AS answered
+					FROM {$wpdb->comments} q
+					WHERE q.comment_type = %s AND q.comment_parent = 0 AND q.comment_approved = '1'
+					AND ( %d = 0 OR q.comment_post_ID = %d )
+					AND ( %d = 0 OR q.comment_post_ID IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ") )
+					AND ( %s = '' OR q.comment_content LIKE %s OR q.comment_author LIKE %s OR q.comment_author_email LIKE %s )
+					AND ( %s = ''
+						OR ( %s = 'answered' AND EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) )
+						OR ( %s = 'unanswered' AND NOT EXISTS (SELECT 1 FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1' AND r.user_id != q.user_id) ) )
+					ORDER BY %i DESC, q.comment_ID DESC LIMIT %d OFFSET %d",
+					$values
+				)
+			);
 		}
-
-		$where_sql = implode( ' AND ', $where );
-		$orderby   = self::SORTABLE[ $request->get_param( 'orderby' ) ] ?? self::SORTABLE['date'];
-		$order     = 'ASC' === $request->get_param( 'order' ) ? 'ASC' : 'DESC';
-		$replies   = $wpdb->prepare( "(SELECT COUNT(*) FROM {$wpdb->comments} r WHERE r.comment_parent = q.comment_ID AND r.comment_type = %s AND r.comment_approved = '1')", Module::TYPE );
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- fragments are prepared above.
-		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments} q WHERE {$where_sql}" );
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- fragments are prepared above; sort column and direction come from whitelists.
-		$sql   = $wpdb->prepare( "SELECT q.*, {$replies} AS replies, {$answered} AS answered FROM {$wpdb->comments} q WHERE {$where_sql} ORDER BY {$orderby} {$order}, q.comment_ID {$order} LIMIT %d OFFSET %d", $per_page, ( $page - 1 ) * $per_page );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- prepared on the line above; a live admin list, not cached.
-		$rows  = $wpdb->get_results( $sql );
 
 		$items = array();
 		foreach ( (array) $rows as $row ) {

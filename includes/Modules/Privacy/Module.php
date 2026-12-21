@@ -236,11 +236,13 @@ class Module extends AbstractModule {
 		$orders   = shapelms()->get( OrderRepository::class );
 		$retained = 0;
 		foreach ( $orders->where( array( 'user_id' => $user->ID ) ) as $row ) {
+			// The address, phone and the rest of the checkout fields live in the billing column.
 			$orders->update(
 				(int) $row->id,
 				array(
 					'billing_email' => 'deleted@site.invalid',
 					'billing_name'  => __( 'Anonymized', 'shapelms' ),
+					'billing'       => null,
 					'ip_address'    => '',
 				)
 			);
@@ -249,6 +251,7 @@ class Module extends AbstractModule {
 
 		shapelms()->get( \ShapeLMS\Database\ActivityLogRepository::class )->delete_where( array( 'user_id' => $user->ID ) );
 		delete_user_meta( $user->ID, 'shapelms_wishlist' );
+		delete_user_meta( $user->ID, \ShapeLMS\Modules\Checkout\Module::BILLING_META );
 
 		return array(
 			'items_removed'  => $removed,

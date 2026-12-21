@@ -5,6 +5,7 @@
  * @var array $args { course_id, course }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -20,7 +21,7 @@ $shapelms_aggregate = $shapelms_list['aggregate'];
 $shapelms_mine      = ReviewService::user_review( $shapelms_user_id, $shapelms_course_id );
 $shapelms_enrolled  = $shapelms_user_id && shapelms()->get( \ShapeLMS\Services\EnrollmentService::class )->is_enrolled( $shapelms_user_id, $shapelms_course_id );
 ?>
-<section class="shapelms-box shapelms-reviews" id="reviews" <?php echo \ShapeLMS\Frontend\Frontend::data_attributes(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method. ?>>
+<section class="shapelms-box shapelms-reviews" id="reviews" <?php \ShapeLMS\Frontend\Frontend::print_data_attributes(); ?>>
 	<h2 class="shapelms-box__title"><?php esc_html_e( 'Student reviews', 'shapelms' ); ?></h2>
 
 	<?php if ( $shapelms_aggregate['count'] > 0 ) : ?>

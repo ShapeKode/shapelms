@@ -5,6 +5,7 @@
  * @var array $args { user }
  *
  * @package ShapeLMS
+ * @version 1.0.2
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -14,8 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 $shapelms_user_id  = (int) $args['user']->ID;
 $shapelms_items    = shapelms()->get( \ShapeLMS\Services\EnrollmentService::class )->for_user( $shapelms_user_id, 'all' );
 $shapelms_progress = shapelms()->get( \ShapeLMS\Services\ProgressService::class );
-// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only filter.
-$shapelms_filter = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : 'all';
+$shapelms_filter   = shapelms_query_key( 'status' );
+$shapelms_filter   = '' === $shapelms_filter ? 'all' : $shapelms_filter;
 
 if ( 'all' !== $shapelms_filter ) {
 	$shapelms_items = array_filter(

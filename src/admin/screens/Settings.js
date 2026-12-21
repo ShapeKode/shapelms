@@ -10,6 +10,43 @@ import { takePreloadedData } from '../../shared/hooks';
 import { success, error as notifyError } from '../notices';
 import PaymentMethods from '../components/PaymentMethods';
 
+// Tax rates: one row per country (or state), "All countries" as the fallback.
+function TaxRates( { field, value, onChange } ) {
+	const rows = Array.isArray( value ) ? value : [];
+	const countries = [ { value: '', label: __( 'All countries', 'shapelms' ) }, ...Object.entries( field.countries || {} ).map( ( [ code, name ] ) => ( { value: code, label: name } ) ) ];
+	const update = ( index, key, v ) => onChange( rows.map( ( row, i ) => ( i === index ? { ...row, [ key ]: v } : row ) ) );
+
+	return (
+		<div className="shapelms-tax-rates">
+			<span className="components-base-control__label">{ field.label }</span>
+			{ rows.length > 0 && (
+				<table>
+					<thead>
+						<tr>
+							<th>{ __( 'Country', 'shapelms' ) }</th>
+							<th>{ __( 'State (optional)', 'shapelms' ) }</th>
+							<th>{ __( 'Rate (%)', 'shapelms' ) }</th>
+							<th><span className="screen-reader-text">{ __( 'Actions', 'shapelms' ) }</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						{ rows.map( ( row, index ) => (
+							<tr key={ index }>
+								<td><SelectControl label={ __( 'Country', 'shapelms' ) } hideLabelFromVision value={ row.country || '' } options={ countries } onChange={ ( v ) => update( index, 'country', v ) } __nextHasNoMarginBottom /></td>
+								<td><TextControl label={ __( 'State', 'shapelms' ) } hideLabelFromVision value={ row.state || '' } onChange={ ( v ) => update( index, 'state', v ) } placeholder={ __( 'All states', 'shapelms' ) } __nextHasNoMarginBottom /></td>
+								<td><TextControl label={ __( 'Rate (%)', 'shapelms' ) } hideLabelFromVision type="number" min={ 0 } max={ 100 } step="0.01" value={ row.rate ?? '' } onChange={ ( v ) => update( index, 'rate', v ) } __nextHasNoMarginBottom /></td>
+								<td><Button variant="tertiary" isDestructive onClick={ () => onChange( rows.filter( ( r, i ) => i !== index ) ) }>{ __( 'Remove', 'shapelms' ) }</Button></td>
+							</tr>
+						) ) }
+					</tbody>
+				</table>
+			) }
+			<Button variant="secondary" onClick={ () => onChange( [ ...rows, { country: '', state: '', rate: '' } ] ) }>{ __( 'Add tax rate', 'shapelms' ) }</Button>
+			{ field.description && <p className="components-base-control__help">{ field.description }</p> }
+		</div>
+	);
+}
+
 function Field( { field, value, onChange, pages } ) {
 	const common = { label: field.label, help: field.description, placeholder: field.placeholder, __nextHasNoMarginBottom: true };
 	switch ( field.type ) {
@@ -41,6 +78,8 @@ function Field( { field, value, onChange, pages } ) {
 			return <TextControl { ...common } type="password" value={ value || '' } onChange={ onChange } autoComplete="new-password" />;
 		case 'email':
 			return <TextControl { ...common } type="email" value={ value || '' } onChange={ onChange } />;
+		case 'tax_rates':
+			return <TaxRates field={ field } value={ value } onChange={ onChange } />;
 		default:
 			return <TextControl { ...common } value={ value || '' } onChange={ onChange } />;
 	}
@@ -122,6 +161,9 @@ export default function Settings( { config = {} } ) {
 		post( 'settings', { settings: values } )
 			.then( ( res ) => {
 				setValues( res.values );
+				if ( res.schema ) {
+					setSchema( res.schema );
+				}
 				setDirty( false );
 				success( __( 'Settings saved.', 'shapelms' ) );
 			} )

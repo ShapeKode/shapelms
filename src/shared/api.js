@@ -3,6 +3,7 @@
  */
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
+import { __ } from '@wordpress/i18n';
 
 const NAMESPACE = '/shapelms/v1/';
 
@@ -48,7 +49,7 @@ export function list( path, query = {} ) {
 	} );
 }
 
-export function errorMessage( error, fallback = 'Something went wrong.' ) {
+export function errorMessage( error, fallback = __( 'Something went wrong.', 'shapelms' ) ) {
 	if ( ! error ) {
 		return fallback;
 	}

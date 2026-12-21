@@ -108,12 +108,14 @@ class ReviewService {
 		$user    = get_userdata( $user_id );
 		$status  = (bool) apply_filters( 'shapelms_review_requires_approval', false, $user_id, $course_id ) ? 0 : 1;
 
+		// 'any', not 'all': 'all' leaves out spam and trash, so a blocked review would be missed
+		// and the student could post a fresh, approved one.
 		$existing = get_comments(
 			array(
 				'post_id' => $course_id,
 				'user_id' => $user_id,
 				'type'    => self::TYPE,
-				'status'  => 'all',
+				'status'  => 'any',
 				'number'  => 1,
 			)
 		);
@@ -125,11 +127,12 @@ class ReviewService {
 				return new \WP_Error( 'shapelms_review_blocked', __( 'Your review cannot be updated.', 'shapelms' ), array( 'status' => 403 ) );
 			}
 
+			// Editing never raises the approval: a review a moderator unapproved stays unapproved.
 			wp_update_comment(
 				array(
 					'comment_ID'       => $comment_id,
 					'comment_content'  => $content,
-					'comment_approved' => $status,
+					'comment_approved' => min( $status, (int) $existing[0]->comment_approved ),
 				)
 			);
 		} else {

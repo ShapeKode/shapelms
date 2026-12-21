@@ -502,8 +502,8 @@ class Module extends AbstractModule {
 		}
 
 		$order = wc_get_order( absint( get_query_var( 'order-received' ) ) );
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the order key is the proof here, as on WooCommerce's own page.
-		$key = isset( $_GET['key'] ) ? sanitize_text_field( wp_unslash( $_GET['key'] ) ) : '';
+		// The order key in the URL is the proof here, as on WooCommerce's own order-received page.
+		$key = shapelms_query_arg( 'key' );
 
 		if ( ! $order || ! $order->key_is_valid( $key ) || ! $order->has_status( 'completed' ) || get_current_user_id() !== $order->get_user_id() || ! $this->course_ids( $order ) ) {
 			return;
@@ -767,9 +767,13 @@ class Module extends AbstractModule {
 				'no_found_rows' => true,
 			)
 		);
+		$linked  = (int) get_post_meta( $post->ID, self::PRODUCT_META, true );
 		$options = array( '' => __( '— None —', 'shapelms' ) );
 		foreach ( $courses as $course ) {
-			$options[ $course->ID ] = $course->post_title;
+			// Only courses this user may edit; the linked one stays so it is not dropped on save.
+			if ( $linked === $course->ID || current_user_can( 'shapelms_edit_course', $course->ID ) ) {
+				$options[ $course->ID ] = $course->post_title;
+			}
 		}
 
 		woocommerce_wp_select(
@@ -791,18 +795,43 @@ class Module extends AbstractModule {
 	 * @return void
 	 */
 	public function save_product_field( $product_id ) {
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce verifies its own nonce before this hook.
-		$course_id = isset( $_POST[ self::PRODUCT_META ] ) ? absint( wp_unslash( $_POST[ self::PRODUCT_META ] ) ) : 0;
+		// The product edit form's nonce (WooCommerce checks it before this hook; we check it again here).
+		if ( ! isset( $_POST['woocommerce_meta_nonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_POST['woocommerce_meta_nonce'] ) ), 'woocommerce_save_data' ) ) {
+			return;
+		}
 
-		if ( $course_id && PostTypes::COURSE === get_post_type( $course_id ) ) {
+		if ( ! current_user_can( 'edit_post', $product_id ) ) {
+			return;
+		}
+
+		$course_id = isset( $_POST[ self::PRODUCT_META ] ) ? absint( wp_unslash( $_POST[ self::PRODUCT_META ] ) ) : 0;
+		if ( $course_id && PostTypes::COURSE !== get_post_type( $course_id ) ) {
+			$course_id = 0;
+		}
+
+		$previous = (int) get_post_meta( $product_id, self::PRODUCT_META, true );
+
+		if ( $course_id === $previous ) {
+			if ( $course_id ) {
+				$this->pull_price( $product_id );
+			}
+			return;
+		}
+
+		// Linking or unlinking writes to the course (its product link and price), so the user must be able to edit both courses involved.
+		if ( ( $course_id && ! current_user_can( 'shapelms_edit_course', $course_id ) ) || ( $previous && ! current_user_can( 'shapelms_edit_course', $previous ) ) ) {
+			return;
+		}
+
+		if ( $previous && (int) get_post_meta( $previous, self::COURSE_META, true ) === (int) $product_id ) {
+			delete_post_meta( $previous, self::COURSE_META );
+		}
+
+		if ( $course_id ) {
 			update_post_meta( $product_id, self::PRODUCT_META, $course_id );
 			update_post_meta( $course_id, self::COURSE_META, $product_id );
 			$this->pull_price( $product_id );
 		} else {
-			$previous = (int) get_post_meta( $product_id, self::PRODUCT_META, true );
-			if ( $previous && (int) get_post_meta( $previous, self::COURSE_META, true ) === (int) $product_id ) {
-				delete_post_meta( $previous, self::COURSE_META );
-			}
 			delete_post_meta( $product_id, self::PRODUCT_META );
 		}
 	}

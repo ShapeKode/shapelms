@@ -27,8 +27,15 @@
 		return;
 	}
 
+	var sprintf = window.wp && window.wp.i18n ? window.wp.i18n.sprintf : function ( s, v ) {
+		return s.replace( '%s', v );
+	};
 	var payLabel = payButton.textContent;
-	var state = { gateway: null, order: null, stripe: null, elements: null, paypalRendered: false };
+	var state = { gateway: null, order: null, stripe: null, elements: null, paypalRendered: false, coupon: '', total: Number( cfg.total ) };
+
+	function isFree() {
+		return state.total <= 0;
+	}
 
 	function selected() {
 		var input = root.querySelector( 'input[name="shapelms_gateway"]:checked' );
@@ -41,10 +48,11 @@
 
 	function showPanel( id ) {
 		root.querySelectorAll( '[data-gateway-panel]' ).forEach( function ( panel ) {
-			panel.hidden = panel.getAttribute( 'data-gateway-panel' ) !== id;
+			panel.hidden = isFree() || panel.getAttribute( 'data-gateway-panel' ) !== id;
 		} );
-		payButton.hidden = id === 'paypal';
-		payButton.textContent = isOffline( id ) ? payButton.getAttribute( 'data-offline-label' ) : payLabel;
+		// Nothing to pay (a full discount): no card form, the order is placed and completed.
+		payButton.hidden = ! isFree() && id === 'paypal';
+		payButton.textContent = isFree() || isOffline( id ) ? payButton.getAttribute( 'data-offline-label' ) : payLabel;
 	}
 
 	var billingForm = root.querySelector( '[data-shapelms-billing]' );
@@ -56,7 +64,7 @@
 	function billing() {
 		var values = {};
 		if ( billingForm ) {
-			billingForm.querySelectorAll( 'input[name]' ).forEach( function ( input ) {
+			billingForm.querySelectorAll( 'input[name], select[name]' ).forEach( function ( input ) {
 				if ( input.name !== 'terms' ) {
 					values[ input.name ] = input.value;
 				}
@@ -72,7 +80,7 @@
 
 	// The order is only created when the buyer pays; the server reuses an unpaid one.
 	function createOrder( gateway ) {
-		return api( root, 'checkout/order', { method: 'POST', body: { course_ids: courseIds, gateway: gateway, billing: billing(), terms: termsAccepted() } } ).then( function ( order ) {
+		return api( root, 'checkout/order', { method: 'POST', body: { course_ids: courseIds, gateway: gateway, billing: billing(), terms: termsAccepted(), coupon: state.coupon } } ).then( function ( order ) {
 			if ( order.completed && order.redirect ) {
 				window.location.href = order.redirect;
 				return order;
@@ -184,6 +192,104 @@
 		} ).render( '#shapelms-paypal-buttons' );
 	}
 
+	/* Coupon and tax ---------------------------------------------------- */
+
+	var couponForm = root.querySelector( '[data-shapelms-coupon]' );
+	var couponApplied = root.querySelector( '[data-shapelms-coupon-applied]' );
+	var couponMsg = root.querySelector( '[data-shapelms-coupon-message]' );
+	var linesBox = root.querySelector( '[data-shapelms-lines]' );
+	var totalBox = root.querySelector( '[data-shapelms-total]' );
+	var quoteRun = 0;
+
+	function renderLines( lines ) {
+		if ( ! linesBox ) {
+			return;
+		}
+		linesBox.textContent = '';
+		( lines || [] ).forEach( function ( line ) {
+			var row = document.createElement( 'div' );
+			var label = document.createElement( 'span' );
+			var amount = document.createElement( 'span' );
+			row.className = 'shapelms-checkout__item';
+			label.textContent = line.label;
+			amount.textContent = line.amount;
+			row.appendChild( label );
+			row.appendChild( amount );
+			linesBox.appendChild( row );
+		} );
+	}
+
+	// Asks the server what the order costs with this coupon and billing address. Only the
+	// newest answer is used, so a slow reply cannot overwrite a newer total.
+	function refreshQuote( coupon ) {
+		var run = ++quoteRun;
+		var values = billing();
+		return api( root, 'checkout/quote', { method: 'POST', body: { course_ids: courseIds, coupon: coupon, country: values.country || '', state: values.state || '' } } ).then( function ( quote ) {
+			if ( run !== quoteRun ) {
+				return quote;
+			}
+			var wasFree = isFree();
+			state.coupon = quote.coupon_code || '';
+			state.total = Number( quote.total );
+			cfg.amountMinor = quote.amount_minor;
+			renderLines( quote.lines );
+			if ( totalBox ) {
+				totalBox.textContent = quote.total_html;
+			}
+			/* translators: %s: order total */
+			payLabel = sprintf( __( 'Pay %s', 'shapelms' ), quote.total_html );
+			if ( state.elements && ! isFree() && quote.amount_minor ) {
+				state.elements.update( { amount: Number( quote.amount_minor ) } );
+			}
+			if ( couponForm && couponApplied ) {
+				couponForm.hidden = !! state.coupon;
+				couponApplied.hidden = ! state.coupon;
+				/* translators: %s: coupon code */
+				couponApplied.querySelector( '[data-shapelms-coupon-label]' ).textContent = sprintf( __( 'Coupon %s applied', 'shapelms' ), state.coupon );
+			}
+			if ( couponMsg ) {
+				message( couponMsg, quote.coupon_error || '', quote.coupon_error ? 'error' : '' );
+			}
+			if ( wasFree !== isFree() ) {
+				switchGateway();
+			} else {
+				showPanel( state.gateway );
+			}
+			return quote;
+		} ).catch( function ( err ) {
+			if ( couponMsg && run === quoteRun ) {
+				message( couponMsg, err.message, 'error' );
+			}
+		} );
+	}
+
+	if ( couponForm ) {
+		couponForm.addEventListener( 'submit', function ( event ) {
+			event.preventDefault();
+			var code = ( couponForm.querySelector( 'input[name="coupon"]' ).value || '' ).trim();
+			if ( code ) {
+				refreshQuote( code );
+			}
+		} );
+	}
+	if ( couponApplied ) {
+		couponApplied.querySelector( '[data-shapelms-coupon-remove]' ).addEventListener( 'click', function () {
+			couponForm.querySelector( 'input[name="coupon"]' ).value = '';
+			refreshQuote( '' );
+		} );
+	}
+	if ( billingForm ) {
+		// Tax depends on where the buyer lives.
+		[ 'country', 'state' ].forEach( function ( name ) {
+			var field = billingForm.querySelector( '[name="' + name + '"]' );
+			if ( field ) {
+				field.addEventListener( 'change', function () {
+					refreshQuote( state.coupon );
+				} );
+			}
+		} );
+	}
+
 	/* Wiring ------------------------------------------------------------ */
 
 	function switchGateway() {
@@ -192,6 +298,9 @@
 		showPanel( id );
 		payButton.disabled = false;
 		message( msg, '' );
+		if ( isFree() ) {
+			return;
+		}
 		if ( id === 'stripe' ) {
 			setupStripe();
 		} else if ( id === 'paypal' ) {
@@ -207,9 +316,9 @@
 		if ( ! billingValid() ) {
 			return;
 		}
-		if ( state.gateway === 'stripe' ) {
+		if ( ! isFree() && state.gateway === 'stripe' ) {
 			payStripe();
-		} else if ( isOffline( state.gateway ) ) {
+		} else if ( isFree() || isOffline( state.gateway ) ) {
 			payButton.disabled = true;
 			message( msg, '' );
 			createOrder( state.gateway ).catch( function ( err ) {

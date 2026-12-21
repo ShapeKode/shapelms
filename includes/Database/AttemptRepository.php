@@ -118,9 +118,46 @@ class AttemptRepository extends Repository {
 			array(
 				'user_id' => (int) $user_id,
 				'quiz_id' => (int) $quiz_id,
+				'status'  => array( 'completed', 'expired' ),
 				'passed'  => 1,
 			)
 		) > 0;
+	}
+
+	/**
+	 * Graded attempts of a user on a quiz (completed or expired), oldest first. Archived attempts
+	 * (from before a course retake) and attempts still waiting for review are left out.
+	 *
+	 * @param int $user_id User id.
+	 * @param int $quiz_id Quiz id.
+	 * @return object[]
+	 */
+	public function graded( $user_id, $quiz_id ) {
+		return $this->where(
+			array(
+				'user_id' => (int) $user_id,
+				'quiz_id' => (int) $quiz_id,
+				'status'  => array( 'completed', 'expired' ),
+			),
+			array(
+				'orderby' => 'id',
+				'order'   => 'ASC',
+			)
+		);
+	}
+
+	/**
+	 * Archives every attempt of a user in a course (course retake). Archived attempts stay in the
+	 * history for instructors but no longer count towards attempt limits, grades or progress.
+	 *
+	 * @param int $user_id   User id.
+	 * @param int $course_id Course id.
+	 * @return void
+	 */
+	public function archive_for_course( $user_id, $course_id ) {
+		global $wpdb;
+
+		$wpdb->query( $wpdb->prepare( "UPDATE %i SET status = 'archived' WHERE user_id = %d AND course_id = %d AND status != 'archived'", $this->table(), (int) $user_id, (int) $course_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 	}
 
 	/**
@@ -132,8 +169,7 @@ class AttemptRepository extends Repository {
 	public function answers( $attempt_id ) {
 		global $wpdb;
 
-		$table = esc_sql( shapelms_table( 'attempt_answers' ) );
-		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE attempt_id = %d", (int) $attempt_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE attempt_id = %d', shapelms_table( 'attempt_answers' ), (int) $attempt_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
 		$map = array();
 		foreach ( (array) $rows as $row ) {
@@ -155,7 +191,7 @@ class AttemptRepository extends Repository {
 	public function save_answer( $attempt_id, $question_id, $answer, array $grade ) {
 		global $wpdb;
 
-		$table = esc_sql( shapelms_table( 'attempt_answers' ) );
+		$table = shapelms_table( 'attempt_answers' );
 		$data  = array(
 			'attempt_id'  => (int) $attempt_id,
 			'question_id' => (int) $question_id,
@@ -166,7 +202,7 @@ class AttemptRepository extends Repository {
 			'answered_at' => shapelms_now(),
 		);
 
-		$existing = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE attempt_id = %d AND question_id = %d", $data['attempt_id'], $data['question_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$existing = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE attempt_id = %d AND question_id = %d', $table, $data['attempt_id'], $data['question_id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
 		$formats = array( '%d', '%d', '%s', '%d', '%f', '%f', '%s' );
 
@@ -192,38 +228,16 @@ class AttemptRepository extends Repository {
 	}
 
 	/**
-	 * Result filter => SQL condition on the attempt (alias a). Pending = waiting for manual review.
+	 * Result filters of the attempts list. Pending = waiting for manual review.
 	 *
-	 * @var array<string, string>
+	 * @var string[]
 	 */
-	const RESULTS = array(
-		'pass'    => "(a.status != 'pending_review' AND a.passed = 1)",
-		'fail'    => "(a.status != 'pending_review' AND a.passed = 0)",
-		'pending' => "(a.status = 'pending_review')",
-	);
+	const RESULTS = array( 'pass', 'fail', 'pending' );
 
 	/**
-	 * WHERE clauses shared by the list and its counts (finished attempts only).
+	 * Attempts per result for the result filter (finished attempts only).
 	 *
-	 * @param array<string, mixed> $args { quiz_id, course_id, user_id }.
-	 * @return string[]
-	 */
-	private function filters( array $args ) {
-		global $wpdb;
-
-		$where = array( "a.status != 'in_progress'" );
-
-		foreach ( array( 'quiz_id', 'course_id', 'user_id' ) as $column ) {
-			if ( ! empty( $args[ $column ] ) ) {
-				$where[] = $wpdb->prepare( "a.{$column} = %d", (int) $args[ $column ] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- column from a fixed whitelist.
-			}
-		}
-
-		return $where;
-	}
-
-	/**
-	 * Attempts per result for the result filter.
+	 * An id of 0 turns that filter off ( 0 = 0 is always true ).
 	 *
 	 * @param array<string, mixed> $args { quiz_id, course_id, user_id }.
 	 * @return array{all: int, pass: int, fail: int, pending: int}
@@ -231,15 +245,28 @@ class AttemptRepository extends Repository {
 	public function counts( array $args = array() ) {
 		global $wpdb;
 
-		$table     = esc_sql( $this->table() );
-		$where_sql = implode( ' AND ', $this->filters( $args ) );
-		$parts     = array( 'COUNT(*) AS all_count' );
+		$quiz_id   = empty( $args['quiz_id'] ) ? 0 : (int) $args['quiz_id'];
+		$course_id = empty( $args['course_id'] ) ? 0 : (int) $args['course_id'];
+		$user_id   = empty( $args['user_id'] ) ? 0 : (int) $args['user_id'];
 
-		foreach ( self::RESULTS as $key => $condition ) {
-			$parts[] = "SUM(CASE WHEN {$condition} THEN 1 ELSE 0 END) AS {$key}";
-		}
-
-		$row = $wpdb->get_row( 'SELECT ' . implode( ', ', $parts ) . " FROM {$table} a WHERE {$where_sql}" ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are prepared or fixed.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live counts.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS all_count,
+					SUM(CASE WHEN a.status != 'pending_review' AND a.passed = 1 THEN 1 ELSE 0 END) AS pass,
+					SUM(CASE WHEN a.status != 'pending_review' AND a.passed = 0 THEN 1 ELSE 0 END) AS fail,
+					SUM(CASE WHEN a.status = 'pending_review' THEN 1 ELSE 0 END) AS pending
+				FROM %i a
+				WHERE a.status != 'in_progress' AND ( %d = 0 OR a.quiz_id = %d ) AND ( %d = 0 OR a.course_id = %d ) AND ( %d = 0 OR a.user_id = %d )",
+				$this->table(),
+				$quiz_id,
+				$quiz_id,
+				$course_id,
+				$course_id,
+				$user_id,
+				$user_id
+			)
+		);
 
 		return array(
 			'all'     => (int) ( $row->all_count ?? 0 ),
@@ -270,21 +297,54 @@ class AttemptRepository extends Repository {
 			)
 		);
 
-		$table = esc_sql( $this->table() );
-		$where = $this->filters( $args );
-
-		if ( isset( self::RESULTS[ $args['result'] ] ) ) {
-			$where[] = self::RESULTS[ $args['result'] ];
-		}
-
-		$where_sql = implode( ' AND ', $where );
+		// An id of 0 / an empty result turns that filter off ( 0 = 0 and '' = '' are always true ).
+		$quiz_id   = (int) $args['quiz_id'];
+		$course_id = (int) $args['course_id'];
+		$user_id   = (int) $args['user_id'];
+		$result    = in_array( $args['result'], self::RESULTS, true ) ? (string) $args['result'] : '';
 		$per_page  = max( 1, min( 100, (int) $args['per_page'] ) );
 		$offset    = max( 0, ( (int) $args['page'] - 1 ) * $per_page );
 
-		$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table} a WHERE {$where_sql}" ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are individually prepared; table and column names come from fixed whitelists.
-		$items = $wpdb->get_results( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fragments are individually prepared; table and column names come from fixed whitelists.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$total = (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT a.*, u.display_name, u.user_email, p.post_title AS quiz_title FROM {$table} a INNER JOIN {$wpdb->users} u ON u.ID = a.user_id LEFT JOIN {$wpdb->posts} p ON p.ID = a.quiz_id WHERE {$where_sql} ORDER BY a.id DESC LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT COUNT(*) FROM %i a
+				WHERE a.status != 'in_progress' AND ( %d = 0 OR a.quiz_id = %d ) AND ( %d = 0 OR a.course_id = %d ) AND ( %d = 0 OR a.user_id = %d )
+				AND ( %s = '' OR ( %s = 'pass' AND a.status != 'pending_review' AND a.passed = 1 ) OR ( %s = 'fail' AND a.status != 'pending_review' AND a.passed = 0 ) OR ( %s = 'pending' AND a.status = 'pending_review' ) )",
+				$this->table(),
+				$quiz_id,
+				$quiz_id,
+				$course_id,
+				$course_id,
+				$user_id,
+				$user_id,
+				$result,
+				$result,
+				$result,
+				$result
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$items = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT a.*, u.display_name, u.user_email, p.post_title AS quiz_title FROM %i a
+				INNER JOIN {$wpdb->users} u ON u.ID = a.user_id
+				LEFT JOIN {$wpdb->posts} p ON p.ID = a.quiz_id
+				WHERE a.status != 'in_progress' AND ( %d = 0 OR a.quiz_id = %d ) AND ( %d = 0 OR a.course_id = %d ) AND ( %d = 0 OR a.user_id = %d )
+				AND ( %s = '' OR ( %s = 'pass' AND a.status != 'pending_review' AND a.passed = 1 ) OR ( %s = 'fail' AND a.status != 'pending_review' AND a.passed = 0 ) OR ( %s = 'pending' AND a.status = 'pending_review' ) )
+				ORDER BY a.id DESC LIMIT %d OFFSET %d",
+				$this->table(),
+				$quiz_id,
+				$quiz_id,
+				$course_id,
+				$course_id,
+				$user_id,
+				$user_id,
+				$result,
+				$result,
+				$result,
+				$result,
 				$per_page,
 				$offset
 			)

@@ -74,38 +74,93 @@ class ActivityLogRepository extends Repository {
 	}
 
 	/**
-	 * Counts events per day in a range.
+	 * Counts events per day in a range. Days are the site's days, not UTC days: the range
+	 * is split where the site's UTC offset changes (daylight saving), and each part is grouped
+	 * with its own offset.
 	 *
-	 * @param string $event     Event name.
-	 * @param string $from      Start (Y-m-d).
-	 * @param string $to        End (Y-m-d).
-	 * @param int    $course_id Optional course filter.
+	 * @param string    $event      Event name.
+	 * @param string    $from       Start (Y-m-d, site time).
+	 * @param string    $to         End (Y-m-d, site time), inclusive.
+	 * @param int|int[] $course_ids Course filter: one id, several, or 0 / empty for all.
 	 * @return array<string, int> date => count.
 	 */
-	public function daily_counts( $event, $from, $to, $course_id = 0 ) {
+	public function daily_counts( $event, $from, $to, $course_ids = 0 ) {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
-		$sql   = $wpdb->prepare(
-			"SELECT DATE(created_at) AS day, COUNT(*) AS total FROM {$table} WHERE event = %s AND created_at >= %s AND created_at <= %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			sanitize_key( $event ),
-			$from . ' 00:00:00',
-			$to . ' 23:59:59'
-		);
+		$course_ids = array_values( array_filter( array_map( 'intval', (array) $course_ids ) ) );
+		$filter     = count( $course_ids );
+		$ids        = $course_ids ? $course_ids : array( 0 );
+		$counts     = array();
 
-		if ( $course_id ) {
-			$sql .= $wpdb->prepare( ' AND course_id = %d', (int) $course_id );
+		foreach ( self::local_segments( $from, $to ) as $segment ) {
+			// A course filter of 0 turns it off ( 0 = 0 is always true ).
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live report.
+			$rows = (array) $wpdb->get_results(
+				$wpdb->prepare(
+					'SELECT DATE( DATE_ADD( created_at, INTERVAL %d SECOND ) ) AS day, COUNT(*) AS total FROM %i WHERE event = %s AND created_at >= %s AND created_at < %s AND ( %d = 0 OR course_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') ) GROUP BY day ORDER BY day ASC',
+					array_merge( array( $segment['offset'], $this->table(), sanitize_key( $event ), $segment['from'], $segment['to'], $filter ), $ids )
+				)
+			);
+
+			foreach ( $rows as $row ) {
+				$day            = (string) $row->day;
+				$counts[ $day ] = ( isset( $counts[ $day ] ) ? $counts[ $day ] : 0 ) + (int) $row->total;
+			}
 		}
 
-		$sql .= ' GROUP BY DATE(created_at) ORDER BY day ASC';
-
-		$rows   = (array) $wpdb->get_results( $sql ); // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fragments are individually prepared; table and column names come from fixed whitelists.
-		$counts = array();
-		foreach ( $rows as $row ) {
-			$counts[ (string) $row->day ] = (int) $row->total;
-		}
+		ksort( $counts );
 
 		return $counts;
+	}
+
+	/**
+	 * The UTC spans of a range of site days, one per UTC offset in force.
+	 *
+	 * @param string $from Start (Y-m-d, site time).
+	 * @param string $to   End (Y-m-d, site time), inclusive.
+	 * @return array<int, array{from: string, to: string, offset: int}> UTC datetimes; offset in seconds.
+	 */
+	private static function local_segments( $from, $to ) {
+		$zone = wp_timezone();
+
+		try {
+			$start = new \DateTimeImmutable( $from . ' 00:00:00', $zone );
+			$end   = ( new \DateTimeImmutable( $to . ' 00:00:00', $zone ) )->modify( '+1 day' );
+		} catch ( \Exception $e ) {
+			return array();
+		}
+
+		if ( $end <= $start ) {
+			return array();
+		}
+
+		$first = $start->getTimestamp();
+		$last  = $end->getTimestamp();
+		$marks = array( $first => $start->getOffset() );
+
+		$transitions = $zone->getTransitions( $first, $last );
+		if ( is_array( $transitions ) ) {
+			foreach ( $transitions as $transition ) {
+				if ( $transition['ts'] > $first && $transition['ts'] < $last ) {
+					$marks[ (int) $transition['ts'] ] = (int) $transition['offset'];
+				}
+			}
+		}
+
+		ksort( $marks );
+
+		$segments = array();
+		$times    = array_keys( $marks );
+		foreach ( $times as $index => $time ) {
+			$until      = isset( $times[ $index + 1 ] ) ? $times[ $index + 1 ] : $last;
+			$segments[] = array(
+				'from'   => gmdate( 'Y-m-d H:i:s', $time ),
+				'to'     => gmdate( 'Y-m-d H:i:s', $until ),
+				'offset' => $marks[ $time ],
+			);
+		}
+
+		return $segments;
 	}
 
 	/**
@@ -118,21 +173,21 @@ class ActivityLogRepository extends Repository {
 	public function recent( $limit = 20, array $events = array() ) {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
-		$where = '1=1';
+		$events = array_values( array_filter( array_map( 'sanitize_key', $events ) ) );
+		$filter = $events ? 1 : 0;
 
-		if ( $events ) {
-			$placeholders = implode( ', ', array_fill( 0, count( $events ), '%s' ) );
-			$where        = $wpdb->prepare( "l.event IN ({$placeholders})", ...array_map( 'sanitize_key', $events ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		if ( ! $events ) {
+			$events = array( '' ); // Placeholder value; the event filter is off ( 0 = 0 ).
 		}
 
-		// Skip events whose user or course has since been deleted; they would read "Unknown enrolled in".
-		$where .= ' AND ( l.user_id = 0 OR u.ID IS NOT NULL ) AND ( l.course_id = 0 OR p.ID IS NOT NULL )';
+		$values = array_merge( array( $this->table(), $filter ), $events, array( max( 1, min( 100, (int) $limit ) ) ) );
 
-		return (array) $wpdb->get_results( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fragments are individually prepared; table and column names come from fixed whitelists.
+		// Events whose user or course has since been deleted are skipped; they would read "Unknown enrolled in".
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live feed.
+		return (array) $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT l.*, u.display_name, p.post_title AS course_title FROM {$table} l LEFT JOIN {$wpdb->users} u ON u.ID = l.user_id LEFT JOIN {$wpdb->posts} p ON p.ID = l.course_id WHERE {$where} ORDER BY l.id DESC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				max( 1, min( 100, (int) $limit ) )
+				"SELECT l.*, u.display_name, p.post_title AS course_title FROM %i l LEFT JOIN {$wpdb->users} u ON u.ID = l.user_id LEFT JOIN {$wpdb->posts} p ON p.ID = l.course_id WHERE ( %d = 0 OR l.event IN (" . implode( ', ', array_fill( 0, count( $events ), '%s' ) ) . ') ) AND ( l.user_id = 0 OR u.ID IS NOT NULL ) AND ( l.course_id = 0 OR p.ID IS NOT NULL ) ORDER BY l.id DESC LIMIT %d',
+				$values
 			)
 		);
 	}
@@ -147,11 +202,10 @@ class ActivityLogRepository extends Repository {
 	public function for_user( $user_id, $limit = 50 ) {
 		global $wpdb;
 
-		$table = esc_sql( $this->table() );
-
 		return (array) $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->prepare(
-				"SELECT l.*, p.post_title AS course_title FROM {$table} l LEFT JOIN {$wpdb->posts} p ON p.ID = l.course_id WHERE l.user_id = %d ORDER BY l.id DESC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT l.*, p.post_title AS course_title FROM %i l LEFT JOIN {$wpdb->posts} p ON p.ID = l.course_id WHERE l.user_id = %d ORDER BY l.id DESC LIMIT %d",
+				$this->table(),
 				(int) $user_id,
 				max( 1, min( 200, (int) $limit ) )
 			)

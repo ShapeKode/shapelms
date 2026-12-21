@@ -49,9 +49,10 @@ abstract class Migration {
 	 * @return void
 	 */
 	protected function create_table( $table, $body ) {
-		$name = esc_sql( shapelms_table( $table ) );
-
-		dbDelta( "CREATE TABLE {$name} (\n{$body}\n) {$this->charset_collate()};" );
+		// dbDelta() takes a plain CREATE TABLE statement (it cannot be prepared). The name comes
+		// from shapelms_table() (prefix + sanitize_key) and the body is a fixed definition in the
+		// migration classes; no user input reaches this statement.
+		dbDelta( 'CREATE TABLE ' . shapelms_table( $table ) . " (\n{$body}\n) " . $this->charset_collate() . ';' );
 	}
 
 	/**
@@ -63,8 +64,7 @@ abstract class Migration {
 	protected function drop_table( $table ) {
 		global $wpdb;
 
-		$name = esc_sql( shapelms_table( $table ) );
-
-		$wpdb->query( "DROP TABLE IF EXISTS {$name}" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- schema change on a custom table.
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', shapelms_table( $table ) ) );
 	}
 }

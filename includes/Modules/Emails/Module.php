@@ -281,6 +281,9 @@ class Module extends AbstractModule {
 		foreach ( $orders->items( (int) $order->id ) as $item ) {
 			$lines[] = sprintf( '- %s: %s', $item->title, shapelms_format_price( (float) $item->price ) );
 		}
+		foreach ( \ShapeLMS\Services\OrderService::summary_lines( $order ) as $line ) {
+			$lines[] = sprintf( '%s: %s', $line['label'], $line['amount'] );
+		}
 
 		$tags                = $this->user_tags( $user_id );
 		$tags['order_id']    = (string) $order->id;
@@ -302,6 +305,9 @@ class Module extends AbstractModule {
 		$lines  = array();
 		foreach ( $orders->items( (int) $order->id ) as $item ) {
 			$lines[] = sprintf( '- %s: %s', $item->title, shapelms_format_price( (float) $item->price ) );
+		}
+		foreach ( \ShapeLMS\Services\OrderService::summary_lines( $order ) as $line ) {
+			$lines[] = sprintf( '%s: %s', $line['label'], $line['amount'] );
 		}
 
 		$checkout = shapelms()->get( \ShapeLMS\Core\Modules\ModuleRegistry::class )->get( 'checkout' );
@@ -375,6 +381,11 @@ class Module extends AbstractModule {
 		);
 
 		foreach ( $rows as $row ) {
+			// Access ran out: the student is not in the course any more.
+			if ( $row->expires_at && strtotime( $row->expires_at ) < time() ) {
+				continue;
+			}
+
 			$tags                         = array_merge( $this->user_tags( (int) $row->user_id ), $this->course_tags( $course_id ) );
 			$tags['announcement_title']   = $post->post_title;
 			$tags['announcement_content'] = wp_strip_all_tags( $post->post_content );

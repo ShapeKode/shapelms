@@ -126,6 +126,23 @@ class InstructorsController extends RestController {
 					'methods'             => WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'save_profile' ),
 					'permission_callback' => array( $this, 'allow_logged_in' ),
+					'args'                => array(
+						'headline' => array(
+							'type'              => 'string',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'bio'      => array(
+							'type'              => 'string',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'wp_kses_post',
+						),
+						'social'   => array(
+							'type'              => 'object',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'shapelms_rest_sanitize_url_map',
+						),
+					),
 				),
 			)
 		);

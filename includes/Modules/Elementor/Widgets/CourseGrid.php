@@ -130,7 +130,7 @@ class CourseGrid extends Widget_Base {
 	protected function render() {
 		$settings = $this->get_settings_for_display();
 
-		$html = \ShapeLMS\Blocks\Blocks::render_course_grid(
+		\ShapeLMS\Blocks\Blocks::output_course_grid(
 			array(
 				'perPage'  => (int) $settings['per_page'],
 				'columns'  => (int) $settings['columns'],
@@ -139,7 +139,5 @@ class CourseGrid extends Widget_Base {
 				'featured' => 'yes' === $settings['featured'],
 			)
 		);
-
-		echo $html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template output is escaped.
 	}
 }

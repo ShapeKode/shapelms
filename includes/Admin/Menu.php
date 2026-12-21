@@ -23,6 +23,18 @@ class Menu {
 	const SLUG = 'shapelms';
 
 	/**
+	 * Overview (Free vs Pro) screen.
+	 *
+	 * @var Overview|null
+	 */
+	private $overview = null;
+
+	/**
+	 * ShapeLMS Pro pricing page, linked from the "Get Pro" menu item.
+	 */
+	const PRO_URL = 'https://shapekode.com/product/shapelms/pricing/';
+
+	/**
 	 * Admin menu icon: assets/images/menu-icon.svg, base64-encoded so WordPress can recolour it
 	 * to match the admin colour scheme.
 	 */
@@ -62,11 +74,39 @@ class Menu {
 	 */
 	public function register() {
 		add_action( 'admin_menu', array( $this, 'add_menu' ) );
+		// Late, so the overview stays below the screens add-ons add on their own admin_menu hooks.
+		add_action( 'admin_menu', array( $this, 'add_overview' ), 999 );
 		add_action( 'admin_init', array( $this, 'activation_redirect' ) );
 		add_filter( 'parent_file', array( $this, 'highlight_menu' ) );
 		add_filter( 'submenu_file', array( $this, 'highlight_submenu' ) );
 		add_action( 'edit_form_after_title', array( $this, 'builder_root' ) );
 		add_filter( 'admin_body_class', array( $this, 'body_class' ) );
+		add_filter( 'plugin_action_links_' . SHAPELMS_BASENAME, array( $this, 'action_links' ) );
+
+		$this->overview = new Overview();
+		$this->overview->register();
+	}
+
+	/**
+	 * Adds a Settings link to the plugin's row on the Plugins screen.
+	 *
+	 * @param string[] $links Action links.
+	 * @return string[]
+	 */
+	public function action_links( $links ) {
+		if ( ! current_user_can( Capabilities::MANAGE ) ) {
+			return $links;
+		}
+
+		$settings = sprintf(
+			'<a href="%s">%s</a>',
+			esc_url( admin_url( 'admin.php?page=' . self::SLUG . '-settings' ) ),
+			esc_html__( 'Settings', 'shapelms' )
+		);
+
+		$links[] = $settings;
+
+		return $links;
 	}
 
 	/**
@@ -142,13 +182,48 @@ class Menu {
 			++$index;
 		}
 
+		$classes = array();
+		foreach ( array_keys( $starts ) as $slug ) {
+			$classes[ $slug ] = 'shapelms-menu-group-start';
+		}
+
 		// Mark the first item of every group after the first, so CSS can draw a divider above it.
-		// Core prints index 4 of a submenu entry as a class on its <li>.
+		self::add_classes( $classes );
+	}
+
+	/**
+	 * Adds the Free vs Pro overview in its own group at the bottom of the menu, with the
+	 * upgrade link under it while ShapeLMS Pro is not installed. An absolute URL as the
+	 * menu slug makes core link straight to it.
+	 *
+	 * @return void
+	 */
+	public function add_overview() {
+		add_submenu_page( self::SLUG, __( 'Overview', 'shapelms' ), __( 'Overview', 'shapelms' ), Capabilities::MANAGE, Overview::SLUG, array( $this->overview, 'render' ) );
+		$classes = array( Overview::SLUG => 'shapelms-menu-group-start shapelms-menu-overview' );
+
+		if ( ! defined( 'SHAPELMS_PRO_VERSION' ) && current_user_can( Capabilities::MANAGE ) ) {
+			add_submenu_page( self::SLUG, __( 'Get Pro', 'shapelms' ), __( 'Get Pro', 'shapelms' ), Capabilities::MANAGE, self::PRO_URL );
+			// Core stores the slug through plugin_basename(), which drops the trailing slash.
+			$classes[ plugin_basename( self::PRO_URL ) ] = 'shapelms-menu-get-pro';
+		}
+
+		self::add_classes( $classes );
+	}
+
+	/**
+	 * Adds CSS classes to our own submenu entries. Core prints index 4 of an entry as a
+	 * class on its <li>.
+	 *
+	 * @param array<string, string> $classes Menu slug => classes.
+	 * @return void
+	 */
+	private static function add_classes( $classes ) {
 		global $submenu;
 		if ( isset( $submenu[ self::SLUG ] ) && is_array( $submenu[ self::SLUG ] ) ) {
 			foreach ( $submenu[ self::SLUG ] as $i => $item ) {
-				if ( isset( $item[2], $starts[ $item[2] ] ) ) {
-					$submenu[ self::SLUG ][ $i ][4] = trim( ( isset( $item[4] ) ? $item[4] : '' ) . ' shapelms-menu-group-start' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- adding a CSS class to our own submenu entries.
+				if ( isset( $item[2], $classes[ $item[2] ] ) ) {
+					$submenu[ self::SLUG ][ $i ][4] = trim( ( isset( $item[4] ) ? $item[4] : '' ) . ' ' . $classes[ $item[2] ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- adding a CSS class to our own submenu entries.
 				}
 			}
 		}
@@ -160,19 +235,25 @@ class Menu {
 	 * @return void
 	 */
 	public function render_app() {
-		$screen = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : self::SLUG; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		global $plugin_page;
+
+		// Core sets $plugin_page to the slug of the admin page being rendered.
+		$screen = $plugin_page ? sanitize_key( (string) $plugin_page ) : self::SLUG;
 
 		$screen = str_replace( self::SLUG . '-', '', $screen );
 		$screen = self::SLUG === $screen ? 'dashboard' : $screen;
 
 		$preload = self::preload( $screen );
 
-		printf(
-			'<div id="shapelms-admin" class="shapelms-admin-root" data-screen="%s"%s %s></div>',
-			esc_attr( $screen ),
-			$preload ? ' data-preload="' . esc_attr( (string) wp_json_encode( $preload ) ) . '"' : '', // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inline.
-			Assets::data_attributes() // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method.
-		);
+		// Core moves admin notices after .wp-header-end; without it they land beside the
+		// first h1, inside the screen's flex header.
+		echo '<hr class="wp-header-end">';
+		echo '<div id="shapelms-admin" class="shapelms-admin-root" data-screen="' . esc_attr( $screen ) . '"';
+		if ( $preload ) {
+			echo ' data-preload="' . esc_attr( (string) wp_json_encode( $preload ) ) . '"';
+		}
+		Assets::print_data_attributes();
+		echo '></div>';
 	}
 
 	/**
@@ -183,7 +264,7 @@ class Menu {
 	 * ignores that preload and fetches as usual.
 	 *
 	 * @param string $screen Screen key.
-	 * @return array<int, array{path: string, query: array, data: mixed}>|null
+	 * @return array<int, array{path: string, query: object, data: mixed}>|null
 	 */
 	private static function preload( $screen ) {
 		$lists = array(
@@ -276,7 +357,7 @@ class Menu {
 		/**
 		 * Filters the list requests preloaded into admin screens.
 		 *
-		 * @param array<string, array> $lists Screen key => [ REST path under shapelms/v1, initial query, paged (default true) ], or a list of those.
+		 * @param array<string, mixed> $lists Screen key => [ REST path under shapelms/v1, initial query, paged (default true) ], or a list of those.
 		 */
 		$lists = apply_filters( 'shapelms_admin_preload', $lists );
 
@@ -333,11 +414,9 @@ class Menu {
 			return;
 		}
 
-		printf(
-			'<div id="shapelms-builder" class="shapelms-builder-root" data-course-id="%d" %s></div>',
-			(int) $post->ID,
-			Assets::data_attributes() // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the method.
-		);
+		echo '<div id="shapelms-builder" class="shapelms-builder-root" data-course-id="' . esc_attr( (string) $post->ID ) . '"';
+		Assets::print_data_attributes();
+		echo '></div>';
 	}
 
 	/**
@@ -408,7 +487,8 @@ class Menu {
 
 		delete_transient( 'shapelms_activation_redirect' );
 
-		if ( isset( $_GET['activate-multi'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only flag set by core.
+		// Bulk activation (flag set by core in the redirect URL): never interrupt it with the wizard.
+		if ( shapelms_has_query_arg( 'activate-multi' ) ) {
 			return;
 		}
 

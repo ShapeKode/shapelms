@@ -98,8 +98,7 @@ class Dashboard {
 	 * @return string
 	 */
 	public static function current() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only navigation.
-		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		$tab = shapelms_query_key( 'tab' );
 
 		foreach ( self::tabs() as $group ) {
 			if ( isset( $group[ $tab ] ) ) {

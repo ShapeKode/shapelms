@@ -25,6 +25,11 @@ class PostTypes {
 	const QUESTION = 'shapelms_question';
 
 	/**
+	 * Bump when the rewrite rules change so existing sites flush them once.
+	 */
+	const REWRITE_VERSION = '2';
+
+	/**
 	 * Hooks.
 	 *
 	 * @return void
@@ -58,6 +63,11 @@ class PostTypes {
 	 */
 	public static function register_static() {
 		$slug = self::course_slug();
+
+		// Lesson and quiz URLs carry the course slug. Without the tag the placeholder stays literal
+		// in the rewrite rules and every lesson/quiz URL 404s. A separate query var keeps it from
+		// clashing with the course post type's own "shapelms_course" query var.
+		add_rewrite_tag( '%shapelms_course%', '([^/]+)', 'shapelms_course_slug=' );
 
 		register_post_type(
 			self::COURSE,
@@ -171,6 +181,21 @@ class PostTypes {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Flushes rewrite rules once after an update changed them. Runs on wp_loaded, after every
+	 * post type, taxonomy and rule has been registered.
+	 *
+	 * @return void
+	 */
+	public static function maybe_flush_rewrites() {
+		if ( get_option( 'shapelms_rewrite_version' ) === self::REWRITE_VERSION ) {
+			return;
+		}
+
+		flush_rewrite_rules();
+		update_option( 'shapelms_rewrite_version', self::REWRITE_VERSION );
 	}
 
 	/**
