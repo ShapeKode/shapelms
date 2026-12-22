@@ -141,7 +141,7 @@ class StudentsController extends RestController {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'bulk' ),
-				'permission_callback' => array( $this, 'allow_instructor' ),
+				'permission_callback' => array( $this, 'allow_manager' ),
 				'args'                => array(
 					'action' => array(
 						'type'     => 'string',

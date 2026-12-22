@@ -5,7 +5,7 @@
  * @var array $args { tabs, current, user }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -40,13 +40,19 @@ foreach ( $shapelms_tabs as $shapelms_group ) {
 				<?php foreach ( $shapelms_group as $shapelms_id => $shapelms_item ) : ?>
 					<li>
 						<a href="<?php echo esc_url( Dashboard::url( $shapelms_id ) ); ?>" class="<?php echo $shapelms_id === $shapelms_current ? 'is-active' : ''; ?>" <?php echo $shapelms_id === $shapelms_current ? 'aria-current="page"' : ''; ?>>
-							<?php echo esc_html( $shapelms_item['label'] ); ?>
+							<?php echo wp_kses( Dashboard::icon_svg( Dashboard::tab_icon( $shapelms_id, $shapelms_item ) ), Dashboard::icon_kses() ); ?>
+							<span><?php echo esc_html( $shapelms_item['label'] ); ?></span>
 						</a>
 					</li>
 				<?php endforeach; ?>
 			<?php endforeach; ?>
 			<li class="is-section"></li>
-			<li><a href="<?php echo esc_url( wp_logout_url( shapelms_login_url() ) ); ?>"><?php esc_html_e( 'Log out', 'shapelms' ); ?></a></li>
+			<li class="is-logout">
+				<a href="<?php echo esc_url( wp_logout_url( shapelms_login_url() ) ); ?>">
+					<?php echo wp_kses( Dashboard::icon_svg( Dashboard::tab_icon( 'logout' ) ), Dashboard::icon_kses() ); ?>
+					<span><?php esc_html_e( 'Log out', 'shapelms' ); ?></span>
+				</a>
+			</li>
 		</ul>
 	</nav>
 

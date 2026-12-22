@@ -277,6 +277,24 @@ Yes. Every feature has a REST endpoint under `/wp-json/shapelms/v1/`. WP-CLI com
 
 == Changelog ==
 
+= 1.0.4 - 2026-12-22 =
+* Added: Filters on the student Quiz attempts tab (result, course, quiz, date, search, sort) with stats and pagination.
+* Added: Quiz attempts tab for instructors, with a read-only attempt details view.
+* Added: Filters, search, sort and stats on the My learning, Purchases, Wishlist, Students, Q&A and Announcements tabs.
+* Added: "Needs reply" filter in the dashboard Q&A tab.
+* Added: Status tabs with counts (including Scheduled and Trash), status change and restore from trash on the instructor Courses tab.
+* Added: Profile and cover photo upload in the dashboard profile.
+* Added: First name, last name, public display name and phone number in the dashboard profile.
+* Added: Facebook and GitHub profile links; social links show on the course instructor box.
+* Added: Public instructor profile page (cover, bio, stats, courses) on the instructor's author URL, with a setting to turn it off and a Site Editor template.
+* Added: Profile details in the personal data export and eraser.
+* Added: Icons in the dashboard menu, with the shapelms_dashboard_icons and shapelms_dashboard_tab_icon filters (a tab can also set its own icon).
+* Changed: The front-end dashboard no longer adds its own outer padding.
+* Changed: Only site managers can unenroll students, reset progress or delete enrollments, as in Tutor LMS.
+* Fixed: Social links in the dashboard profile were not saved.
+* Fixed: Secondary buttons turned blue-on-blue on hover or focus with themes that style button:hover (e.g. Astra).
+* Fixed: Outline and small button styles used by Pro screens had no styling.
+
 = 1.0.3 - 2026-12-21 =
 * Added: Overview page comparing Free and Pro.
 * Added: Get Pro menu link when Pro is not active.

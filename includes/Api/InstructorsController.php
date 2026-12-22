@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use ShapeLMS\Services\InstructorService;
+use ShapeLMS\Services\ProfileService;
 use WP_REST_Request;
 use WP_REST_Server;
 
@@ -137,14 +138,67 @@ class InstructorsController extends RestController {
 							'validate_callback' => 'rest_validate_request_arg',
 							'sanitize_callback' => 'wp_kses_post',
 						),
-						'social'   => array(
+						'social'       => array(
 							'type'              => 'object',
 							'validate_callback' => 'rest_validate_request_arg',
 							'sanitize_callback' => 'shapelms_rest_sanitize_url_map',
 						),
+						'first_name'   => array(
+							'type'              => 'string',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'last_name'    => array(
+							'type'              => 'string',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'display_name' => array(
+							'type'              => 'string',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => 'sanitize_text_field',
+						),
+						'phone'        => array(
+							'type'              => 'string',
+							'validate_callback' => 'rest_validate_request_arg',
+							'sanitize_callback' => array( ProfileService::class, 'sanitize_phone' ),
+						),
 					),
 				),
 			)
+		);
+
+		$this->route(
+			'/me/photo',
+			array(
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'upload_photo' ),
+					'permission_callback' => array( $this, 'allow_logged_in' ),
+					'args'                => $this->photo_args(),
+				),
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'delete_photo' ),
+					'permission_callback' => array( $this, 'allow_logged_in' ),
+					'args'                => $this->photo_args(),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Args shared by the photo routes.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	private function photo_args() {
+		return array(
+			'type' => array(
+				'type'     => 'string',
+				'required' => true,
+				'enum'     => array_keys( ProfileService::photo_types() ),
+			),
 		);
 	}
 
@@ -247,6 +301,7 @@ class InstructorsController extends RestController {
 
 		return array_merge(
 			(array) InstructorService::public_profile( $user_id ),
+			ProfileService::account( $user_id ),
 			array(
 				'status'  => InstructorService::status( $user_id ),
 				'courses' => InstructorService::course_ids( $user_id ),
@@ -255,12 +310,60 @@ class InstructorsController extends RestController {
 	}
 
 	/**
-	 * Saves the current user's profile.
+	 * Uploads the current user's profile or cover photo (multipart field "file").
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function upload_photo( WP_REST_Request $request ) {
+		$files = $request->get_file_params();
+
+		if ( empty( $files['file'] ) || ! is_array( $files['file'] ) ) {
+			return new \WP_Error( 'shapelms_photo_missing', __( 'Choose an image to upload.', 'shapelms' ), array( 'status' => 400 ) );
+		}
+
+		$result = ProfileService::save_photo( get_current_user_id(), (string) $request->get_param( 'type' ), $files['file'] );
+
+		if ( is_wp_error( $result ) ) {
+			return $this->error( $result );
+		}
+
+		return $this->me();
+	}
+
+	/**
+	 * Removes the current user's profile or cover photo.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return array<string, mixed>
 	 */
+	public function delete_photo( WP_REST_Request $request ) {
+		ProfileService::delete_photo( get_current_user_id(), (string) $request->get_param( 'type' ) );
+
+		return $this->me();
+	}
+
+	/**
+	 * Saves the current user's profile and account fields.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string, mixed>|\WP_Error
+	 */
 	public function save_profile( WP_REST_Request $request ) {
+		$account = array();
+
+		foreach ( array( 'first_name', 'last_name', 'display_name', 'phone' ) as $key ) {
+			if ( null !== $request->get_param( $key ) ) {
+				$account[ $key ] = $request->get_param( $key );
+			}
+		}
+
+		$result = ProfileService::save_account( get_current_user_id(), $account );
+
+		if ( is_wp_error( $result ) ) {
+			return $this->error( $result );
+		}
+
 		InstructorService::save_profile(
 			get_current_user_id(),
 			array(

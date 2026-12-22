@@ -223,6 +223,12 @@ class Settings {
 						'default'     => true,
 						'description' => __( 'Only the course author can trash a course; co-instructors never can.', 'shapelms' ),
 					),
+					'public_profile'     => array(
+						'label'       => __( 'Public instructor profiles', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => true,
+						'description' => __( 'The instructor link on courses opens a profile page with the cover photo, bio, stats and courses, in place of the theme\'s author archive.', 'shapelms' ),
+					),
 				),
 			),
 			'commerce'   => array(

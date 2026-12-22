@@ -64,19 +64,25 @@ class Module extends AbstractModule {
 	 * @return array
 	 */
 	public function tabs( $tabs ) {
-		$tabs['instructor-courses']  = array(
+		$tabs['instructor-courses']       = array(
 			'label'    => __( 'My courses', 'shapelms' ),
 			'template' => 'dashboard/instructor-courses.php',
 			'section'  => 'instructor',
 			'order'    => 10,
 		);
-		$tabs['instructor-students'] = array(
+		$tabs['instructor-students']      = array(
 			'label'    => __( 'Students', 'shapelms' ),
 			'template' => 'dashboard/instructor-students.php',
 			'section'  => 'instructor',
 			'order'    => 20,
 		);
-		$tabs['instructor-earnings'] = array(
+		$tabs['instructor-quiz-attempts'] = array(
+			'label'    => __( 'Quiz attempts', 'shapelms' ),
+			'template' => 'dashboard/instructor-quiz-attempts.php',
+			'section'  => 'instructor',
+			'order'    => 25,
+		);
+		$tabs['instructor-earnings']      = array(
 			'label'    => __( 'Earnings', 'shapelms' ),
 			'template' => 'dashboard/instructor-earnings.php',
 			'section'  => 'instructor',

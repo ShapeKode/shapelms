@@ -25,6 +25,11 @@ use ShapeLMS\Content\Taxonomies;
 class BlockTemplates {
 
 	/**
+	 * Template slug of the instructor profile page.
+	 */
+	const INSTRUCTOR_PROFILE = 'author-shapelms-instructor';
+
+	/**
 	 * Whether block templates serve course pages on this site.
 	 *
 	 * @return bool
@@ -56,6 +61,7 @@ class BlockTemplates {
 		}
 
 		add_filter( 'search_template_hierarchy', array( __CLASS__, 'search_hierarchy' ) );
+		add_filter( 'author_template_hierarchy', array( __CLASS__, 'author_hierarchy' ) );
 	}
 
 	/**
@@ -87,6 +93,20 @@ class BlockTemplates {
 	}
 
 	/**
+	 * Instructor profiles use their own template ahead of the theme's author templates.
+	 *
+	 * @param string[] $templates Template hierarchy for an author archive.
+	 * @return string[]
+	 */
+	public static function author_hierarchy( $templates ) {
+		if ( ! self::active() || ! Frontend::is_instructor_profile() ) {
+			return $templates;
+		}
+
+		return array_merge( array( self::INSTRUCTOR_PROFILE . '.php' ), (array) $templates );
+	}
+
+	/**
 	 * Template definitions, keyed by template slug (the core template hierarchy name).
 	 *
 	 * @return array<string, array{title: string, description: string, content: string}>
@@ -112,6 +132,11 @@ class BlockTemplates {
 				'title'       => __( 'Course Tag', 'shapelms' ),
 				'description' => __( 'Shows the courses of one ShapeLMS course tag.', 'shapelms' ),
 				'content'     => self::content( 'archive-course' ),
+			),
+			self::INSTRUCTOR_PROFILE           => array(
+				'title'       => __( 'Instructor Profile', 'shapelms' ),
+				'description' => __( 'Shows the public profile and courses of a ShapeLMS instructor.', 'shapelms' ),
+				'content'     => self::content( 'instructor-profile' ),
 			),
 		);
 	}

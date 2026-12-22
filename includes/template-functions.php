@@ -574,3 +574,136 @@ function shapelms_auth_page_form( $view ) {
 function shapelms_auth_page_back_link( $view ) {
 	shapelms_get_template( 'auth/page-back-link.php', array( 'view' => $view ) );
 }
+
+/*
+ * Instructor profile page (instructor-profile.php / content-instructor-profile.php).
+ * Hooks get the profile context from shapelms_instructor_profile_context().
+ */
+add_action( 'shapelms_instructor_profile_header', 'shapelms_instructor_profile_hero', 10 );
+add_action( 'shapelms_instructor_profile_content', 'shapelms_instructor_profile_stats', 10 );
+add_action( 'shapelms_instructor_profile_content', 'shapelms_instructor_profile_about', 20 );
+add_action( 'shapelms_instructor_profile_content', 'shapelms_instructor_profile_courses', 30 );
+
+/**
+ * Everything the instructor profile page shows, built once per request.
+ *
+ * @param int $user_id User id; the queried author by default.
+ * @return array{user: \WP_User|null, profile: array, stats: array, courses: \WP_Query|null, paged: int, member_since: string}
+ */
+function shapelms_instructor_profile_context( $user_id = 0 ) {
+	static $cache = array();
+
+	if ( ! $user_id ) {
+		$author  = get_queried_object();
+		$user_id = $author instanceof \WP_User ? (int) $author->ID : 0;
+	}
+
+	$user_id = (int) $user_id;
+
+	if ( isset( $cache[ $user_id ] ) ) {
+		return $cache[ $user_id ];
+	}
+
+	$user = $user_id ? get_userdata( $user_id ) : false;
+
+	if ( ! $user ) {
+		return array(
+			'user'         => null,
+			'profile'      => array(),
+			'stats'        => array(),
+			'courses'      => null,
+			'paged'        => 1,
+			'member_since' => '',
+		);
+	}
+
+	$course_ids = \ShapeLMS\Services\InstructorService::public_course_ids( $user_id );
+	$paged      = max( 1, shapelms_query_int( 'courses_page' ) );
+
+	/**
+	 * Filters how many courses one page of an instructor profile lists.
+	 *
+	 * @param int $per_page Courses per page.
+	 * @param int $user_id  Instructor id.
+	 */
+	$per_page = max( 1, (int) apply_filters( 'shapelms_instructor_profile_per_page', 9, $user_id ) );
+
+	$courses = new \WP_Query(
+		array(
+			'post_type'           => \ShapeLMS\Content\PostTypes::COURSE,
+			'post_status'         => 'publish',
+			'post__in'            => $course_ids ? $course_ids : array( 0 ),
+			'orderby'             => 'date',
+			'order'               => 'DESC',
+			'posts_per_page'      => $per_page,
+			'paged'               => $paged,
+			'ignore_sticky_posts' => true,
+		)
+	);
+
+	if ( $courses->posts ) {
+		shapelms()->get( \ShapeLMS\Services\CourseService::class )->prime_cards( wp_list_pluck( $courses->posts, 'ID' ) );
+	}
+
+	$cache[ $user_id ] = array(
+		'user'         => $user,
+		'profile'      => (array) \ShapeLMS\Services\InstructorService::public_profile( $user_id ),
+		'stats'        => \ShapeLMS\Services\InstructorService::profile_stats( $user_id ),
+		'courses'      => $courses,
+		'paged'        => $paged,
+		'member_since' => mysql2date( get_option( 'date_format' ), $user->user_registered ),
+	);
+
+	return $cache[ $user_id ];
+}
+
+/**
+ * Loads one instructor profile section.
+ *
+ * @param string $section File name under templates/instructor-profile/, without ".php".
+ * @param array  $context Profile context.
+ * @return void
+ */
+function shapelms_instructor_profile_section( $section, $context ) {
+	shapelms_get_template( 'instructor-profile/' . $section . '.php', array( 'context' => (array) $context ) );
+}
+
+/**
+ * Instructor profile: cover, photo, name, headline and links.
+ *
+ * @param array $context Profile context.
+ * @return void
+ */
+function shapelms_instructor_profile_hero( $context ) {
+	shapelms_instructor_profile_section( 'hero', $context );
+}
+
+/**
+ * Instructor profile: courses, students and rating totals.
+ *
+ * @param array $context Profile context.
+ * @return void
+ */
+function shapelms_instructor_profile_stats( $context ) {
+	shapelms_instructor_profile_section( 'stats', $context );
+}
+
+/**
+ * Instructor profile: the bio.
+ *
+ * @param array $context Profile context.
+ * @return void
+ */
+function shapelms_instructor_profile_about( $context ) {
+	shapelms_instructor_profile_section( 'about', $context );
+}
+
+/**
+ * Instructor profile: course grid and pagination.
+ *
+ * @param array $context Profile context.
+ * @return void
+ */
+function shapelms_instructor_profile_courses( $context ) {
+	shapelms_instructor_profile_section( 'courses', $context );
+}

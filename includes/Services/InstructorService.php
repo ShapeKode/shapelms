@@ -26,6 +26,30 @@ class InstructorService {
 	const META_SOCIAL   = 'shapelms_social';
 
 	/**
+	 * Social profile keys, in display order.
+	 *
+	 * @return array<string, string> key => label.
+	 */
+	public static function social_networks() {
+		/**
+		 * Filters the social profiles an instructor can link to. Keys are stored, labels shown.
+		 *
+		 * @param array<string, string> $networks key => label.
+		 */
+		return (array) apply_filters(
+			'shapelms_instructor_social_networks',
+			array(
+				'website'  => __( 'Website', 'shapelms' ),
+				'facebook' => __( 'Facebook', 'shapelms' ),
+				'twitter'  => __( 'X / Twitter', 'shapelms' ),
+				'linkedin' => __( 'LinkedIn', 'shapelms' ),
+				'youtube'  => __( 'YouTube', 'shapelms' ),
+				'github'   => __( 'GitHub', 'shapelms' ),
+			)
+		);
+	}
+
+	/**
 	 * Whether a user teaches a course.
 	 *
 	 * @param int $user_id   User id.
@@ -55,7 +79,16 @@ class InstructorService {
 			return null;
 		}
 
-		$social = get_user_meta( $user_id, self::META_SOCIAL, true );
+		$stored = get_user_meta( $user_id, self::META_SOCIAL, true );
+		$stored = is_array( $stored ) ? $stored : array();
+		$social = array();
+
+		// Known networks only, in display order.
+		foreach ( array_keys( self::social_networks() ) as $network ) {
+			if ( ! empty( $stored[ $network ] ) ) {
+				$social[ $network ] = (string) $stored[ $network ];
+			}
+		}
 
 		return array(
 			'id'       => (int) $user->ID,
@@ -64,9 +97,91 @@ class InstructorService {
 			'avatar'   => get_avatar_url( $user->ID, array( 'size' => 160 ) ),
 			'headline' => (string) get_user_meta( $user_id, self::META_HEADLINE, true ),
 			'bio'      => (string) get_user_meta( $user_id, self::META_BIO, true ),
-			'social'   => is_array( $social ) ? $social : array(),
+			'cover'    => ProfileService::photo_url( $user->ID, 'cover', 'large' ),
+			'social'   => $social,
 			'url'      => get_author_posts_url( $user->ID ),
 		);
+	}
+
+	/**
+	 * Whether the user's author URL shows the ShapeLMS instructor profile page.
+	 * Instructors always qualify; other course editors (site managers) only once they
+	 * have a published course, so a blog author's archive is left alone.
+	 *
+	 * @param int $user_id User id.
+	 * @return bool
+	 */
+	public static function has_public_profile( $user_id ) {
+		$user    = get_userdata( (int) $user_id );
+		$enabled = $user && shapelms_get_setting( 'instructor', 'public_profile', true ) && user_can( $user, Capabilities::EDIT_COURSES );
+
+		if ( $enabled && ! in_array( Capabilities::INSTRUCTOR, (array) $user->roles, true ) ) {
+			$enabled = (bool) self::public_course_ids( $user->ID );
+		}
+
+		/**
+		 * Filters whether a user has a public instructor profile page.
+		 *
+		 * @param bool $enabled Whether the profile page is shown.
+		 * @param int  $user_id User id.
+		 */
+		return (bool) apply_filters( 'shapelms_instructor_has_public_profile', $enabled, (int) $user_id );
+	}
+
+	/**
+	 * Published, non-private courses a user teaches (as author or co-instructor).
+	 *
+	 * @param int $user_id User id.
+	 * @return int[]
+	 */
+	public static function public_course_ids( $user_id ) {
+		static $cache = array();
+
+		$user_id = (int) $user_id;
+
+		if ( ! isset( $cache[ $user_id ] ) ) {
+			$cache[ $user_id ] = self::course_ids( $user_id, array( 'publish' ) );
+		}
+
+		return $cache[ $user_id ];
+	}
+
+	/**
+	 * Totals for the public profile: courses, distinct students, average rating and reviews.
+	 *
+	 * @param int $user_id User id.
+	 * @return array{courses: int, students: int, rating: float, reviews: int}
+	 */
+	public static function profile_stats( $user_id ) {
+		$course_ids = self::public_course_ids( $user_id );
+		$summary    = shapelms()->get( \ShapeLMS\Database\EnrollmentRepository::class )->summary( $course_ids );
+		$points     = 0.0;
+		$reviews    = 0;
+
+		foreach ( $course_ids as $course_id ) {
+			$rating = CourseService::rating( $course_id );
+			$count  = isset( $rating['count'] ) ? (int) $rating['count'] : 0;
+
+			if ( $count > 0 ) {
+				$points  += (float) $rating['average'] * $count;
+				$reviews += $count;
+			}
+		}
+
+		$stats = array(
+			'courses'  => count( $course_ids ),
+			'students' => (int) $summary['students'],
+			'rating'   => $reviews ? round( $points / $reviews, 1 ) : 0.0,
+			'reviews'  => $reviews,
+		);
+
+		/**
+		 * Filters the numbers shown on an instructor's public profile.
+		 *
+		 * @param array $stats   { courses, students, rating, reviews }.
+		 * @param int   $user_id User id.
+		 */
+		return (array) apply_filters( 'shapelms_instructor_profile_stats', $stats, (int) $user_id );
 	}
 
 	/**
@@ -203,7 +318,7 @@ class InstructorService {
 		}
 		if ( isset( $profile['social'] ) && is_array( $profile['social'] ) ) {
 			$social = array();
-			foreach ( array( 'website', 'twitter', 'linkedin', 'youtube', 'facebook', 'github' ) as $network ) {
+			foreach ( array_keys( self::social_networks() ) as $network ) {
 				if ( ! empty( $profile['social'][ $network ] ) ) {
 					$social[ $network ] = esc_url_raw( (string) $profile['social'][ $network ] );
 				}

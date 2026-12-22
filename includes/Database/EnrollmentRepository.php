@@ -153,8 +153,10 @@ class EnrollmentRepository extends Repository {
 	/**
 	 * Paginated list for the admin Students screen and an instructor's own students.
 	 *
-	 * @param array<string, mixed> $args { search, course_id, course_ids, status, page, per_page, orderby, order }.
+	 * @param array<string, mixed> $args { search, course_id, course_ids, status, from, to, page, per_page, orderby, order }.
 	 *                                   course_ids limits the list to several courses (an instructor's).
+	 *                                   status may list several statuses, comma separated.
+	 *                                   from / to (site-time Y-m-d) limit the enrollment date.
 	 * @return array{items: object[], total: int}
 	 */
 	public function paginate( array $args ) {
@@ -167,6 +169,8 @@ class EnrollmentRepository extends Repository {
 				'course_id'  => 0,
 				'course_ids' => array(),
 				'status'     => '',
+				'from'       => '',
+				'to'         => '',
 				'page'       => 1,
 				'per_page'   => 20,
 				'orderby'    => 'started_at',
@@ -180,6 +184,7 @@ class EnrollmentRepository extends Repository {
 			'progress'   => 'progress',
 			'name'       => 'display_name',
 			'status'     => 'status',
+			'activity'   => 'last_activity_at',
 		);
 		$orderby     = isset( $orderby_map[ $args['orderby'] ] ) ? $orderby_map[ $args['orderby'] ] : 'started_at';
 		$per_page    = max( 1, min( 100, (int) $args['per_page'] ) );
@@ -188,6 +193,12 @@ class EnrollmentRepository extends Repository {
 		$status      = (string) $args['status'];
 		$search      = (string) $args['search'];
 		$like        = '%' . $wpdb->esc_like( $search ) . '%';
+		$from        = (string) $args['from'];
+		$to          = (string) $args['to'];
+		$dated       = '' !== $from || '' !== $to ? 1 : 0;
+		// Real dates even when the filter is off: strict MySQL rejects '' as a DATETIME.
+		$from_utc = get_gmt_from_date( ( '' !== $from ? $from : '1970-01-02' ) . ' 00:00:00' );
+		$to_utc   = get_gmt_from_date( ( '' !== $to ? $to : '9999-12-30' ) . ' 23:59:59' );
 
 		if ( (int) $args['course_id'] ) {
 			$course_ids = array( (int) $args['course_id'] );
@@ -196,14 +207,15 @@ class EnrollmentRepository extends Repository {
 		// 0 / '' turns a filter off ( 0 = 0 and '' = '' are always true ).
 		$filter = count( $course_ids );
 		$ids    = $course_ids ? $course_ids : array( 0 );
-		$values = array_merge( array( $this->table(), $filter ), $ids, array( $status, $status, $search, $like, $like, $like ) );
+		$values = array_merge( array( $this->table(), $filter ), $ids, array( $status, $status, $search, $like, $like, $like, $dated, $from_utc, $to_utc ) );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
 		$total = (int) $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT(*) FROM %i e INNER JOIN {$wpdb->users} u ON u.ID = e.user_id
-				WHERE ( %d = 0 OR e.course_id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ") ) AND ( %s = '' OR e.status = %s )
-				AND ( %s = '' OR u.display_name LIKE %s OR u.user_email LIKE %s OR u.user_login LIKE %s )",
+				WHERE ( %d = 0 OR e.course_id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ") ) AND ( %s = '' OR FIND_IN_SET( e.status, %s ) )
+				AND ( %s = '' OR u.display_name LIKE %s OR u.user_email LIKE %s OR u.user_login LIKE %s )
+				AND ( %d = 0 OR e.started_at BETWEEN %s AND %s )",
 				$values
 			)
 		);
@@ -215,8 +227,9 @@ class EnrollmentRepository extends Repository {
 			$items = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT e.*, u.display_name, u.user_email FROM %i e INNER JOIN {$wpdb->users} u ON u.ID = e.user_id
-					WHERE ( %d = 0 OR e.course_id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ") ) AND ( %s = '' OR e.status = %s )
+					WHERE ( %d = 0 OR e.course_id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ") ) AND ( %s = '' OR FIND_IN_SET( e.status, %s ) )
 					AND ( %s = '' OR u.display_name LIKE %s OR u.user_email LIKE %s OR u.user_login LIKE %s )
+					AND ( %d = 0 OR e.started_at BETWEEN %s AND %s )
 					ORDER BY %i ASC, e.id ASC LIMIT %d OFFSET %d",
 					$values
 				)
@@ -226,8 +239,9 @@ class EnrollmentRepository extends Repository {
 			$items = $wpdb->get_results(
 				$wpdb->prepare(
 					"SELECT e.*, u.display_name, u.user_email FROM %i e INNER JOIN {$wpdb->users} u ON u.ID = e.user_id
-					WHERE ( %d = 0 OR e.course_id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ") ) AND ( %s = '' OR e.status = %s )
+					WHERE ( %d = 0 OR e.course_id IN (" . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ") ) AND ( %s = '' OR FIND_IN_SET( e.status, %s ) )
 					AND ( %s = '' OR u.display_name LIKE %s OR u.user_email LIKE %s OR u.user_login LIKE %s )
+					AND ( %d = 0 OR e.started_at BETWEEN %s AND %s )
 					ORDER BY %i DESC, e.id DESC LIMIT %d OFFSET %d",
 					$values
 				)
@@ -237,6 +251,46 @@ class EnrollmentRepository extends Repository {
 		return array(
 			'items' => (array) $items,
 			'total' => $total,
+		);
+	}
+
+	/**
+	 * Totals of the active and completed enrollments of some courses, for a dashboard summary.
+	 *
+	 * @param int[] $course_ids Course ids.
+	 * @return array{enrollments: int, students: int, completed: int, average: float|null}
+	 */
+	public function summary( array $course_ids ) {
+		global $wpdb;
+
+		$course_ids = array_values( array_filter( array_map( 'intval', $course_ids ) ) );
+
+		if ( ! $course_ids ) {
+			return array(
+				'enrollments' => 0,
+				'students'    => 0,
+				'completed'   => 0,
+				'average'     => null,
+			);
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live totals.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS enrollments, COUNT( DISTINCT user_id ) AS students,
+					SUM( status = 'completed' ) AS completed,
+					AVG( CASE WHEN status = 'completed' THEN 100 ELSE progress END ) AS average
+				FROM %i WHERE status IN ('active','completed') AND FIND_IN_SET( course_id, %s )",
+				$this->table(),
+				implode( ',', $course_ids )
+			)
+		);
+
+		return array(
+			'enrollments' => $row ? (int) $row->enrollments : 0,
+			'students'    => $row ? (int) $row->students : 0,
+			'completed'   => $row ? (int) $row->completed : 0,
+			'average'     => $row && null !== $row->average ? (float) $row->average : null,
 		);
 	}
 }

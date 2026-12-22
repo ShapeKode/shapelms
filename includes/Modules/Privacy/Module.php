@@ -106,6 +106,36 @@ class Module extends AbstractModule {
 			);
 		}
 
+		$profile = array();
+		$fields  = array(
+			'phone'    => array( __( 'Phone number', 'shapelms' ), (string) get_user_meta( $user->ID, \ShapeLMS\Services\ProfileService::META_PHONE, true ) ),
+			'headline' => array( __( 'Headline', 'shapelms' ), (string) get_user_meta( $user->ID, \ShapeLMS\Services\InstructorService::META_HEADLINE, true ) ),
+			'bio'      => array( __( 'Bio', 'shapelms' ), (string) get_user_meta( $user->ID, \ShapeLMS\Services\InstructorService::META_BIO, true ) ),
+			'avatar'   => array( __( 'Profile photo', 'shapelms' ), \ShapeLMS\Services\ProfileService::photo_url( $user->ID, 'avatar', 'full' ) ),
+			'cover'    => array( __( 'Cover photo', 'shapelms' ), \ShapeLMS\Services\ProfileService::photo_url( $user->ID, 'cover', 'full' ) ),
+		);
+		$social  = get_user_meta( $user->ID, \ShapeLMS\Services\InstructorService::META_SOCIAL, true );
+		foreach ( is_array( $social ) ? $social : array() as $network => $link ) {
+			/* translators: %s: social network key, such as linkedin */
+			$fields[ 'social_' . $network ] = array( sprintf( __( 'Social link (%s)', 'shapelms' ), $network ), (string) $link );
+		}
+		foreach ( $fields as $field ) {
+			if ( '' !== $field[1] ) {
+				$profile[] = array(
+					'name'  => $field[0],
+					'value' => $field[1],
+				);
+			}
+		}
+		if ( $profile ) {
+			$data[] = array(
+				'group_id'    => 'shapelms_profile',
+				'group_label' => __( 'Learning profile', 'shapelms' ),
+				'item_id'     => 'profile-' . $user->ID,
+				'data'        => $profile,
+			);
+		}
+
 		$enrollments = shapelms()->get( EnrollmentRepository::class )->where( array( 'user_id' => $user->ID ) );
 		foreach ( $enrollments as $row ) {
 			$data[] = array(
@@ -251,6 +281,9 @@ class Module extends AbstractModule {
 
 		shapelms()->get( \ShapeLMS\Database\ActivityLogRepository::class )->delete_where( array( 'user_id' => $user->ID ) );
 		delete_user_meta( $user->ID, 'shapelms_wishlist' );
+		delete_user_meta( $user->ID, \ShapeLMS\Services\ProfileService::META_PHONE );
+		\ShapeLMS\Services\ProfileService::delete_photo( $user->ID, 'avatar' );
+		\ShapeLMS\Services\ProfileService::delete_photo( $user->ID, 'cover' );
 		delete_user_meta( $user->ID, \ShapeLMS\Modules\Checkout\Module::BILLING_META );
 
 		return array(

@@ -355,4 +355,340 @@ class AttemptRepository extends Repository {
 			'total' => $total,
 		);
 	}
+
+	/**
+	 * Sort orders of the dashboard attempts lists.
+	 *
+	 * @var string[]
+	 */
+	const SORTS = array( 'newest', 'oldest', 'score_desc', 'score_asc' );
+
+	/**
+	 * Normalizes the filters of a dashboard attempts list.
+	 *
+	 * Scope: user_id > 0 lists one learner's attempts; course_ids lists the attempts in those
+	 * courses (instructor); all = true lists every attempt (site managers). With no scope at all
+	 * nothing is listed, so a missing argument can never expose other people's attempts.
+	 *
+	 * Dates are Y-m-d in the site time zone; they become GMT bounds of whole days.
+	 *
+	 * Filters: user_id, course_ids, all, course_id, quiz_id, result, from, to, search,
+	 * search_people (search also matches the student's name and email), sort, page, per_page.
+	 *
+	 * @param array<string, mixed> $args Filters.
+	 * @return array<string, mixed>|null Null when the scope is empty.
+	 */
+	private function dashboard_args( array $args ) {
+		global $wpdb;
+
+		$args = wp_parse_args(
+			$args,
+			array(
+				'user_id'       => 0,
+				'course_ids'    => array(),
+				'all'           => false,
+				'course_id'     => 0,
+				'quiz_id'       => 0,
+				'result'        => '',
+				'from'          => '',
+				'to'            => '',
+				'search'        => '',
+				'search_people' => false,
+				'sort'          => 'newest',
+				'page'          => 1,
+				'per_page'      => 20,
+			)
+		);
+
+		$user_id    = (int) $args['user_id'];
+		$all        = (bool) $args['all'];
+		$course_ids = array_values( array_filter( array_map( 'absint', (array) $args['course_ids'] ) ) );
+
+		if ( ! $user_id && ! $all && ! $course_ids ) {
+			return null;
+		}
+
+		$date = static function ( $value, $time ) {
+			$value = (string) $value;
+			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) || ! wp_checkdate( (int) substr( $value, 5, 2 ), (int) substr( $value, 8, 2 ), (int) substr( $value, 0, 4 ), $value ) ) {
+				return '';
+			}
+			return get_gmt_from_date( $value . ' ' . $time );
+		};
+
+		$search   = trim( (string) $args['search'] );
+		$per_page = max( 1, min( 100, (int) $args['per_page'] ) );
+		$from     = $date( $args['from'], '00:00:00' );
+		$to       = $date( $args['to'], '23:59:59' );
+
+		return array(
+			'user_id'    => $user_id,
+			// A learner's own list and the site-wide list skip the course scope.
+			'any_course' => ( $user_id || $all ) ? 1 : 0,
+			'course_ids' => implode( ',', $course_ids ),
+			'course_id'  => (int) $args['course_id'],
+			'quiz_id'    => (int) $args['quiz_id'],
+			'result'     => in_array( $args['result'], self::RESULTS, true ) ? (string) $args['result'] : '',
+			'dated'      => ( '' !== $from || '' !== $to ) ? 1 : 0,
+			// Real dates even when off: strict MySQL rejects comparing a DATETIME with ''.
+			'from'       => '' !== $from ? $from : '1000-01-01 00:00:00',
+			'to'         => '' !== $to ? $to : '9999-12-31 23:59:59',
+			'like'       => '' === $search ? '' : '%' . $wpdb->esc_like( $search ) . '%',
+			'people'     => $args['search_people'] ? 1 : 0,
+			'sort'       => in_array( $args['sort'], self::SORTS, true ) ? (string) $args['sort'] : 'newest',
+			'per_page'   => $per_page,
+			'offset'     => max( 0, ( max( 1, (int) $args['page'] ) - 1 ) * $per_page ),
+		);
+	}
+
+
+	/**
+	 * Finished attempts for a dashboard list, filtered, sorted and paginated.
+	 *
+	 * An id of 0 / an empty string turns that filter off ( 0 = 0 and '' = '' are always true ).
+	 *
+	 * @param array<string, mixed> $args See dashboard_args().
+	 * @return array{items: object[], total: int}
+	 */
+	public function dashboard_list( array $args ) {
+		global $wpdb;
+
+		$a = $this->dashboard_args( $args );
+
+		if ( null === $a ) {
+			return array(
+				'items' => array(),
+				'total' => 0,
+			);
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$total = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM %i a
+				LEFT JOIN {$wpdb->posts} p ON p.ID = a.quiz_id
+				LEFT JOIN {$wpdb->users} u ON u.ID = a.user_id
+				WHERE a.status IN ('completed','expired','pending_review')
+				AND ( %d = 0 OR a.user_id = %d ) AND ( %d = 1 OR FIND_IN_SET( a.course_id, %s ) )
+				AND ( %d = 0 OR a.course_id = %d ) AND ( %d = 0 OR a.quiz_id = %d )
+				AND ( %d = 0 OR a.finished_at BETWEEN %s AND %s )
+				AND ( %s = '' OR p.post_title LIKE %s OR ( %d = 1 AND ( u.display_name LIKE %s OR u.user_email LIKE %s ) ) )
+				AND ( %s = '' OR ( %s = 'pass' AND a.status != 'pending_review' AND a.passed = 1 ) OR ( %s = 'fail' AND a.status != 'pending_review' AND a.passed = 0 ) OR ( %s = 'pending' AND a.status = 'pending_review' ) )",
+				$this->table(),
+				$a['user_id'],
+				$a['user_id'],
+				$a['any_course'],
+				$a['course_ids'],
+				$a['course_id'],
+				$a['course_id'],
+				$a['quiz_id'],
+				$a['quiz_id'],
+				$a['dated'],
+				$a['from'],
+				$a['to'],
+				$a['like'],
+				$a['like'],
+				$a['people'],
+				$a['like'],
+				$a['like'],
+				$a['result'],
+				$a['result'],
+				$a['result'],
+				$a['result']
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$items = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT a.*, p.post_title AS quiz_title, u.display_name, u.user_email FROM %i a
+				LEFT JOIN {$wpdb->posts} p ON p.ID = a.quiz_id
+				LEFT JOIN {$wpdb->users} u ON u.ID = a.user_id
+				WHERE a.status IN ('completed','expired','pending_review')
+				AND ( %d = 0 OR a.user_id = %d ) AND ( %d = 1 OR FIND_IN_SET( a.course_id, %s ) )
+				AND ( %d = 0 OR a.course_id = %d ) AND ( %d = 0 OR a.quiz_id = %d )
+				AND ( %d = 0 OR a.finished_at BETWEEN %s AND %s )
+				AND ( %s = '' OR p.post_title LIKE %s OR ( %d = 1 AND ( u.display_name LIKE %s OR u.user_email LIKE %s ) ) )
+				AND ( %s = '' OR ( %s = 'pass' AND a.status != 'pending_review' AND a.passed = 1 ) OR ( %s = 'fail' AND a.status != 'pending_review' AND a.passed = 0 ) OR ( %s = 'pending' AND a.status = 'pending_review' ) )
+				ORDER BY CASE WHEN %s = 'score_desc' THEN a.percentage END DESC,
+					CASE WHEN %s = 'score_asc' THEN a.percentage END ASC,
+					CASE WHEN %s = 'oldest' THEN a.id END ASC,
+					a.id DESC
+				LIMIT %d OFFSET %d",
+				$this->table(),
+				$a['user_id'],
+				$a['user_id'],
+				$a['any_course'],
+				$a['course_ids'],
+				$a['course_id'],
+				$a['course_id'],
+				$a['quiz_id'],
+				$a['quiz_id'],
+				$a['dated'],
+				$a['from'],
+				$a['to'],
+				$a['like'],
+				$a['like'],
+				$a['people'],
+				$a['like'],
+				$a['like'],
+				$a['result'],
+				$a['result'],
+				$a['result'],
+				$a['result'],
+				$a['sort'],
+				$a['sort'],
+				$a['sort'],
+				$a['per_page'],
+				$a['offset']
+			)
+		);
+
+		return array(
+			'items' => (array) $items,
+			'total' => $total,
+		);
+	}
+
+	/**
+	 * Totals per result and score figures of a dashboard list.
+	 *
+	 * Uses every filter except the result, so each result count matches its filter link.
+	 * Average and best leave out attempts that still wait for review (their score is not final).
+	 *
+	 * @param array<string, mixed> $args See dashboard_args().
+	 * @return array{all: int, pass: int, fail: int, pending: int, average: float|null, best: float|null, students: int, pass_rate: float|null}
+	 */
+	public function dashboard_stats( array $args ) {
+		global $wpdb;
+
+		$empty = array(
+			'all'       => 0,
+			'pass'      => 0,
+			'fail'      => 0,
+			'pending'   => 0,
+			'average'   => null,
+			'best'      => null,
+			'students'  => 0,
+			'pass_rate' => null,
+		);
+
+		$a = $this->dashboard_args( $args );
+
+		if ( null === $a ) {
+			return $empty;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live counts.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS all_count,
+					SUM(CASE WHEN a.status != 'pending_review' AND a.passed = 1 THEN 1 ELSE 0 END) AS pass,
+					SUM(CASE WHEN a.status != 'pending_review' AND a.passed = 0 THEN 1 ELSE 0 END) AS fail,
+					SUM(CASE WHEN a.status = 'pending_review' THEN 1 ELSE 0 END) AS pending,
+					AVG(CASE WHEN a.status != 'pending_review' THEN a.percentage END) AS average,
+					MAX(CASE WHEN a.status != 'pending_review' THEN a.percentage END) AS best,
+					COUNT(DISTINCT a.user_id) AS students
+				FROM %i a
+				LEFT JOIN {$wpdb->posts} p ON p.ID = a.quiz_id
+				LEFT JOIN {$wpdb->users} u ON u.ID = a.user_id
+				WHERE a.status IN ('completed','expired','pending_review')
+				AND ( %d = 0 OR a.user_id = %d ) AND ( %d = 1 OR FIND_IN_SET( a.course_id, %s ) )
+				AND ( %d = 0 OR a.course_id = %d ) AND ( %d = 0 OR a.quiz_id = %d )
+				AND ( %d = 0 OR a.finished_at BETWEEN %s AND %s )
+				AND ( %s = '' OR p.post_title LIKE %s OR ( %d = 1 AND ( u.display_name LIKE %s OR u.user_email LIKE %s ) ) )",
+				$this->table(),
+				$a['user_id'],
+				$a['user_id'],
+				$a['any_course'],
+				$a['course_ids'],
+				$a['course_id'],
+				$a['course_id'],
+				$a['quiz_id'],
+				$a['quiz_id'],
+				$a['dated'],
+				$a['from'],
+				$a['to'],
+				$a['like'],
+				$a['like'],
+				$a['people'],
+				$a['like'],
+				$a['like']
+			)
+		);
+
+		if ( ! $row ) {
+			return $empty;
+		}
+
+		$graded = (int) $row->pass + (int) $row->fail;
+
+		return array(
+			'all'       => (int) $row->all_count,
+			'pass'      => (int) $row->pass,
+			'fail'      => (int) $row->fail,
+			'pending'   => (int) $row->pending,
+			'average'   => null !== $row->average ? round( (float) $row->average, 1 ) : null,
+			'best'      => null !== $row->best ? round( (float) $row->best, 1 ) : null,
+			'students'  => (int) $row->students,
+			'pass_rate' => $graded ? round( (int) $row->pass * 100 / $graded, 1 ) : null,
+		);
+	}
+
+	/**
+	 * Courses and quizzes that have finished attempts in a scope (for the filter dropdowns).
+	 *
+	 * The quiz list follows the chosen course, so it only offers quizzes that can match.
+	 *
+	 * @param array<string, mixed> $args { user_id, course_ids, all, course_id }.
+	 * @return array{courses: int[], quizzes: int[]}
+	 */
+	public function dashboard_choices( array $args ) {
+		global $wpdb;
+
+		$a = $this->dashboard_args( $args );
+
+		if ( null === $a ) {
+			return array(
+				'courses' => array(),
+				'quizzes' => array(),
+			);
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$courses = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT a.course_id FROM %i a
+				WHERE a.status IN ('completed','expired','pending_review') AND a.course_id > 0
+				AND ( %d = 0 OR a.user_id = %d ) AND ( %d = 1 OR FIND_IN_SET( a.course_id, %s ) )",
+				$this->table(),
+				$a['user_id'],
+				$a['user_id'],
+				$a['any_course'],
+				$a['course_ids']
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live list.
+		$quizzes = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT a.quiz_id FROM %i a
+				WHERE a.status IN ('completed','expired','pending_review') AND a.quiz_id > 0
+				AND ( %d = 0 OR a.user_id = %d ) AND ( %d = 1 OR FIND_IN_SET( a.course_id, %s ) )
+				AND ( %d = 0 OR a.course_id = %d )",
+				$this->table(),
+				$a['user_id'],
+				$a['user_id'],
+				$a['any_course'],
+				$a['course_ids'],
+				$a['course_id'],
+				$a['course_id']
+			)
+		);
+
+		return array(
+			'courses' => array_map( 'intval', (array) $courses ),
+			'quizzes' => array_map( 'intval', (array) $quizzes ),
+		);
+	}
 }

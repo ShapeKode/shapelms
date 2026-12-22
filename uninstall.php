@@ -111,7 +111,7 @@ function shapelms_uninstall_site() {
 	);
 
 	// User meta.
-	foreach ( array( 'shapelms_wishlist', 'shapelms_cart', 'shapelms_billing', 'shapelms_bio', 'shapelms_headline', 'shapelms_social', 'shapelms_instructor_status' ) as $meta_key ) {
+	foreach ( array( 'shapelms_wishlist', 'shapelms_cart', 'shapelms_billing', 'shapelms_bio', 'shapelms_headline', 'shapelms_social', 'shapelms_phone', 'shapelms_avatar', 'shapelms_cover', 'shapelms_instructor_status' ) as $meta_key ) {
 		delete_metadata( 'user', 0, $meta_key, '', true );
 	}
 

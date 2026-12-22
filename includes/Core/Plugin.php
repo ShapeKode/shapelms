@@ -106,6 +106,7 @@ final class Plugin {
 		$this->get( Capabilities::class )->register();
 		$this->get( Capabilities::class )->maybe_sync();
 		$this->get( ModuleRegistry::class )->boot();
+		\ShapeLMS\Services\ProfileService::register();
 
 		if ( is_admin() ) {
 			$this->get( \ShapeLMS\Admin\Menu::class )->register();

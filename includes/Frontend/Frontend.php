@@ -105,6 +105,21 @@ class Frontend {
 	}
 
 	/**
+	 * Whether the request is an author archive shown as a ShapeLMS instructor profile.
+	 *
+	 * @return bool
+	 */
+	public static function is_instructor_profile() {
+		if ( ! is_author() || is_feed() ) {
+			return false;
+		}
+
+		$author = get_queried_object();
+
+		return $author instanceof \WP_User && \ShapeLMS\Services\InstructorService::has_public_profile( $author->ID );
+	}
+
+	/**
 	 * Whether this is an LMS page.
 	 *
 	 * @return bool
@@ -115,6 +130,10 @@ class Frontend {
 		}
 
 		if ( is_post_type_archive( PostTypes::COURSE ) || is_tax( array( Taxonomies::CATEGORY, Taxonomies::TAG ) ) ) {
+			return true;
+		}
+
+		if ( self::is_instructor_profile() ) {
 			return true;
 		}
 
@@ -167,6 +186,9 @@ class Frontend {
 			} elseif ( is_tax( Taxonomies::TAG ) ) {
 				$specific = array_merge( self::slug_templates( 'taxonomy-course-tag', get_queried_object() ), array( 'taxonomy-course-tag.php' ) );
 			}
+		} elseif ( self::is_instructor_profile() ) {
+			$file     = 'instructor-profile.php';
+			$specific = array( 'instructor-profile-' . get_queried_object()->user_nicename . '.php' );
 		} elseif ( ( Pages::is_page( 'login' ) || Pages::is_page( 'register' ) ) && 'theme' !== shapelms_get_setting( 'general', 'auth_layout', 'standalone' ) ) {
 			$file = 'auth-page.php';
 		}
@@ -191,7 +213,7 @@ class Frontend {
 		}
 
 		// Block themes: the registered block templates (BlockTemplates) render course pages.
-		if ( in_array( $file, array( 'single-course.php', 'single-course-password.php', 'archive-course.php' ), true ) && BlockTemplates::active() ) {
+		if ( in_array( $file, array( 'single-course.php', 'single-course-password.php', 'archive-course.php', 'instructor-profile.php' ), true ) && BlockTemplates::active() ) {
 			return $template;
 		}
 
@@ -496,6 +518,9 @@ class Frontend {
 		}
 		if ( is_singular( Curriculum::item_post_types() ) ) {
 			$classes[] = 'shapelms-learn';
+		}
+		if ( self::is_instructor_profile() ) {
+			$classes[] = 'shapelms-instructor-profile';
 		}
 		if ( Pages::is_page( 'login' ) || Pages::is_page( 'register' ) ) {
 			$classes[] = 'shapelms-auth-page';

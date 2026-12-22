@@ -97,6 +97,12 @@ registerBlockType( 'shapelms/instructor-registration', { edit: placeholderEdit( 
 registerBlockType( 'shapelms/login', { edit: placeholderEdit( __( 'LMS Sign In', 'shapelms' ), __( 'The login, lost password and reset password forms render here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/register', { edit: placeholderEdit( __( 'LMS Sign Up', 'shapelms' ), __( 'The student registration form renders here on the front end.', 'shapelms' ) ), save: () => null } );
 
+const coursePageViews = {
+	'single-course': [ __( 'Single Course', 'shapelms' ), __( 'The course hero, sections, reviews and enroll box render here on single course pages.', 'shapelms' ) ],
+	'archive-course': [ __( 'Course Archive', 'shapelms' ), __( 'The course list with its filters renders here on course archive, category and tag pages.', 'shapelms' ) ],
+	'instructor-profile': [ __( 'Instructor Profile', 'shapelms' ), __( 'The instructor cover, bio, stats and courses render here on instructor profile pages.', 'shapelms' ) ],
+};
+
 const coursePageEdit = ( { attributes, setAttributes } ) => (
 	<div { ...useBlockProps() }>
 		<InspectorControls>
@@ -107,6 +113,7 @@ const coursePageEdit = ( { attributes, setAttributes } ) => (
 					options={ [
 						{ value: 'single-course', label: __( 'Single course', 'shapelms' ) },
 						{ value: 'archive-course', label: __( 'Course archive', 'shapelms' ) },
+						{ value: 'instructor-profile', label: __( 'Instructor profile', 'shapelms' ) },
 					] }
 					onChange={ ( template ) => setAttributes( { template } ) }
 				/>
@@ -114,12 +121,8 @@ const coursePageEdit = ( { attributes, setAttributes } ) => (
 		</InspectorControls>
 		<Placeholder
 			icon="welcome-learn-more"
-			label={ 'archive-course' === attributes.template ? __( 'Course Archive', 'shapelms' ) : __( 'Single Course', 'shapelms' ) }
-			instructions={
-				'archive-course' === attributes.template
-					? __( 'The course list with its filters renders here on course archive, category and tag pages.', 'shapelms' )
-					: __( 'The course hero, sections, reviews and enroll box render here on single course pages.', 'shapelms' )
-			}
+			label={ ( coursePageViews[ attributes.template ] || coursePageViews[ 'single-course' ] )[ 0 ] }
+			instructions={ ( coursePageViews[ attributes.template ] || coursePageViews[ 'single-course' ] )[ 1 ] }
 		/>
 	</div>
 );

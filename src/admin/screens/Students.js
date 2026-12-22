@@ -71,7 +71,7 @@ function EnrollModal( { onClose, onDone } ) {
 	);
 }
 
-function StudentModal( { id, onClose, onChange } ) {
+function StudentModal( { id, onClose, onChange, canManage } ) {
 	const [ student, setStudent ] = useState( null );
 	const [ error, setError ] = useState( '' );
 
@@ -134,8 +134,12 @@ function StudentModal( { id, onClose, onChange } ) {
 									<td>{ item.summary.done } / { item.summary.total } ({ item.summary.percent }%)</td>
 									<td>{ formatDate( item.enrollment.started_at ) }</td>
 									<td className="is-actions">
-										<Button size="compact" variant="tertiary" onClick={ () => reset( item.course.id ) }>{ __( 'Reset', 'shapelms' ) }</Button>
-										<Button size="compact" variant="tertiary" isDestructive onClick={ () => remove( item.course.id ) }>{ __( 'Remove', 'shapelms' ) }</Button>
+										{ canManage && (
+											<>
+												<Button size="compact" variant="tertiary" onClick={ () => reset( item.course.id ) }>{ __( 'Reset', 'shapelms' ) }</Button>
+												<Button size="compact" variant="tertiary" isDestructive onClick={ () => remove( item.course.id ) }>{ __( 'Remove', 'shapelms' ) }</Button>
+											</>
+										) }
 									</td>
 								</tr>
 							) ) }
@@ -160,7 +164,9 @@ function StudentModal( { id, onClose, onChange } ) {
 	);
 }
 
-export default function Students() {
+export default function Students( { config } ) {
+	// Removing or resetting a student is a site-manager action, as in Tutor LMS.
+	const canManage = !! config?.canManage;
 	const [ search, setSearch ] = useState( '' );
 	const debounced = useDebounce( search );
 	// Course filter list, rendered into the page by the server (Menu::preload); fetched only when missing.
@@ -254,7 +260,7 @@ export default function Students() {
 			<ErrorNotice message={ listState.error } />
 			<Card padding={ false }>
 				<Toolbar
-					actions={ <BulkActions options={ [ { value: 'delete', label: __( 'Delete permanently', 'shapelms' ) } ] } onApply={ applyBulk } count={ selectedIds.length } busy={ bulkBusy } /> }
+					actions={ canManage && <BulkActions options={ [ { value: 'delete', label: __( 'Delete permanently', 'shapelms' ) } ] } onApply={ applyBulk } count={ selectedIds.length } busy={ bulkBusy } /> }
 					search={ search }
 					onSearch={ setSearch }
 					filters={ [
@@ -262,11 +268,11 @@ export default function Students() {
 						{ key: 'status', value: listState.query.status, onChange: ( status ) => listState.setQuery( { status } ), options: [ { value: '', label: __( 'All statuses', 'shapelms' ) }, { value: 'active', label: __( 'Active', 'shapelms' ) }, { value: 'completed', label: __( 'Completed', 'shapelms' ) }, { value: 'cancelled', label: __( 'Cancelled', 'shapelms' ) } ] },
 					] }
 				/>
-				<DataTable columns={ columns } rows={ listState.items } loading={ listState.loading } emptyText={ __( 'No enrollments yet.', 'shapelms' ) } selection={ { selected: selectedIds, onChange: setSelected } } />
+				<DataTable columns={ columns } rows={ listState.items } loading={ listState.loading } emptyText={ __( 'No enrollments yet.', 'shapelms' ) } selection={ canManage ? { selected: selectedIds, onChange: setSelected } : undefined } />
 				<Pagination page={ listState.query.page } pages={ listState.pages } total={ listState.total } onChange={ listState.setPage } />
 			</Card>
 			{ enrolling && <EnrollModal onClose={ () => setEnrolling( false ) } onDone={ () => { setEnrolling( false ); listState.reload(); } } /> }
-			{ viewing && <StudentModal id={ viewing } onClose={ () => setViewing( null ) } onChange={ listState.reload } /> }
+			{ viewing && <StudentModal id={ viewing } canManage={ canManage } onClose={ () => setViewing( null ) } onChange={ listState.reload } /> }
 		</>
 	);
 }

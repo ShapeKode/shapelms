@@ -1,60 +1,94 @@
 <?php
 /**
- * Dashboard: quiz attempts.
+ * Dashboard: the learner's quiz attempts, with result, course, quiz, date and text filters.
  *
  * @var array $args { user }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$shapelms_attempts = shapelms()->get( \ShapeLMS\Database\AttemptRepository::class )->where(
+use ShapeLMS\Frontend\Dashboard;
+
+$shapelms_repo  = shapelms()->get( \ShapeLMS\Database\AttemptRepository::class );
+$shapelms_scope = array( 'user_id' => (int) $args['user']->ID );
+$shapelms_per   = 20;
+
+$shapelms_filters = Dashboard::attempt_filters();
+$shapelms_choices = $shapelms_repo->dashboard_choices( array_merge( $shapelms_scope, array( 'course_id' => $shapelms_filters['course_id'] ) ) );
+$shapelms_filters = Dashboard::attempt_filters( $shapelms_choices['quizzes'] );
+
+$shapelms_query = array_merge(
+	$shapelms_scope,
 	array(
-		'user_id' => (int) $args['user']->ID,
-		'status'  => array( 'completed', 'expired', 'pending_review' ),
-	),
-	array(
-		'orderby' => 'id',
-		'order'   => 'DESC',
-		'limit'   => 100,
+		'course_id' => $shapelms_filters['course_id'],
+		'quiz_id'   => $shapelms_filters['quiz_id'],
+		'result'    => $shapelms_filters['result'],
+		'from'      => $shapelms_filters['from'],
+		'to'        => $shapelms_filters['to'],
+		'search'    => $shapelms_filters['q'],
+		'sort'      => $shapelms_filters['sort'],
+		'page'      => $shapelms_filters['page'],
+		'per_page'  => $shapelms_per,
 	)
 );
+$shapelms_stats = $shapelms_repo->dashboard_stats( $shapelms_query );
+$shapelms_list  = $shapelms_repo->dashboard_list( $shapelms_query );
+
+// A page past the end (an old link after filtering) shows the last page instead of nothing.
+if ( ! $shapelms_list['items'] && $shapelms_list['total'] ) {
+	$shapelms_filters['page'] = (int) ceil( $shapelms_list['total'] / $shapelms_per );
+	$shapelms_query['page']   = $shapelms_filters['page'];
+	$shapelms_list            = $shapelms_repo->dashboard_list( $shapelms_query );
+}
 ?>
 <h2><?php esc_html_e( 'Quiz attempts', 'shapelms' ); ?></h2>
 
-<?php if ( $shapelms_attempts ) : ?>
-	<table class="shapelms-table">
-		<thead>
-			<tr>
-				<th><?php esc_html_e( 'Quiz', 'shapelms' ); ?></th>
-				<th><?php esc_html_e( 'Course', 'shapelms' ); ?></th>
-				<th><?php esc_html_e( 'Score', 'shapelms' ); ?></th>
-				<th><?php esc_html_e( 'Result', 'shapelms' ); ?></th>
-				<th><?php esc_html_e( 'Date', 'shapelms' ); ?></th>
-			</tr>
-		</thead>
-		<tbody>
-			<?php foreach ( $shapelms_attempts as $shapelms_row ) : ?>
-				<tr>
-					<td><a href="<?php echo esc_url( (string) get_permalink( (int) $shapelms_row->quiz_id ) ); ?>"><?php echo esc_html( get_the_title( (int) $shapelms_row->quiz_id ) ); ?></a></td>
-					<td><?php echo esc_html( get_the_title( (int) $shapelms_row->course_id ) ); ?></td>
-					<td><?php echo esc_html( $shapelms_row->percentage . '%' ); ?></td>
-					<td>
-						<?php if ( 'pending_review' === $shapelms_row->status ) : ?>
-							<span class="shapelms-tag"><?php esc_html_e( 'Waiting for review', 'shapelms' ); ?></span>
-						<?php else : ?>
-							<span class="shapelms-tag <?php echo $shapelms_row->passed ? 'shapelms-tag--success' : 'shapelms-tag--danger'; ?>"><?php echo $shapelms_row->passed ? esc_html__( 'Passed', 'shapelms' ) : esc_html__( 'Failed', 'shapelms' ); ?></span>
-						<?php endif; ?>
-					</td>
-					<td><?php echo esc_html( $shapelms_row->finished_at ? wp_date( get_option( 'date_format' ), strtotime( $shapelms_row->finished_at ) ) : '' ); ?></td>
-				</tr>
-			<?php endforeach; ?>
-		</tbody>
-	</table>
-<?php else : ?>
+<?php if ( ! $shapelms_choices['courses'] && ! $shapelms_choices['quizzes'] ) : ?>
 	<div class="shapelms-empty"><p><?php esc_html_e( 'No quiz attempts yet.', 'shapelms' ); ?></p></div>
+	<?php
+	return;
+endif;
+
+shapelms_get_template(
+	'dashboard/parts/attempt-filters.php',
+	array(
+		'tab'     => 'quizzes',
+		'filters' => $shapelms_filters,
+		'stats'   => $shapelms_stats,
+		'choices' => $shapelms_choices,
+		'people'  => false,
+	)
+);
+?>
+
+<?php if ( $shapelms_list['items'] ) : ?>
+	<div class="shapelms-table-wrap">
+		<table class="shapelms-table shapelms-attempts-table">
+			<thead>
+				<tr>
+					<th scope="col"><?php esc_html_e( 'Quiz', 'shapelms' ); ?></th>
+					<th scope="col"><?php esc_html_e( 'Result', 'shapelms' ); ?></th>
+					<th scope="col"><?php esc_html_e( 'Date', 'shapelms' ); ?></th>
+					<th scope="col"><span class="screen-reader-text"><?php esc_html_e( 'Actions', 'shapelms' ); ?></span></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php foreach ( $shapelms_list['items'] as $shapelms_row ) : ?>
+					<?php shapelms_get_template( 'dashboard/parts/attempt-row.php', array( 'row' => $shapelms_row ) ); ?>
+				<?php endforeach; ?>
+			</tbody>
+		</table>
+	</div>
+
+	<?php echo wp_kses_post( Dashboard::attempt_pagination( 'quizzes', $shapelms_filters, $shapelms_list['total'], $shapelms_per ) ); ?>
+<?php else : ?>
+	<div class="shapelms-empty">
+		<p><?php esc_html_e( 'No attempts match these filters.', 'shapelms' ); ?></p>
+		<a class="shapelms-btn shapelms-btn--secondary" href="<?php echo esc_url( Dashboard::url( 'quizzes' ) ); ?>"><?php esc_html_e( 'Clear filters', 'shapelms' ); ?></a>
+	</div>
 <?php endif; ?>

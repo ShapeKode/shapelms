@@ -88,7 +88,7 @@ class EnrollmentsController extends RestController {
 			array(
 				'methods'             => WP_REST_Server::DELETABLE,
 				'callback'            => array( $this, 'unenroll' ),
-				'permission_callback' => array( $this, 'allow_course_editor' ),
+				'permission_callback' => array( $this, 'allow_manager' ),
 				'args'                => array(
 					'course_id' => $this->id_arg(),
 					'user_id'   => $this->id_arg(),
@@ -117,7 +117,7 @@ class EnrollmentsController extends RestController {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'reset' ),
-				'permission_callback' => array( $this, 'allow_course_editor' ),
+				'permission_callback' => array( $this, 'allow_manager' ),
 				'args'                => array(
 					'course_id' => $this->id_arg(),
 					'user_id'   => $this->id_arg(),
@@ -179,7 +179,8 @@ class EnrollmentsController extends RestController {
 	}
 
 	/**
-	 * Unenrolls a user.
+	 * Unenrolls a user. Site managers only, as in Tutor LMS: removing a paying
+	 * student is not an instructor decision.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return array{removed: bool}
@@ -196,7 +197,7 @@ class EnrollmentsController extends RestController {
 	}
 
 	/**
-	 * Resets progress.
+	 * Resets progress. Site managers only.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return array{reset: bool}

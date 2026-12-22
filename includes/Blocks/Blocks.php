@@ -311,7 +311,7 @@ class Blocks {
 	 * @return string
 	 */
 	public static function render_dashboard() {
-		return '<div class="shapelms shapelms-wrap"' . \ShapeLMS\Frontend\Frontend::data_attributes() . '>' . Dashboard::render() . '</div>';
+		return '<div class="shapelms shapelms-wrap shapelms-wrap--dashboard"' . \ShapeLMS\Frontend\Frontend::data_attributes() . '>' . Dashboard::render() . '</div>';
 	}
 
 	/**
@@ -375,6 +375,12 @@ class Blocks {
 			}
 
 			$file = 'content-archive-course.php';
+		} elseif ( 'instructor-profile' === $template ) {
+			if ( ! \ShapeLMS\Frontend\Frontend::is_instructor_profile() ) {
+				return '';
+			}
+
+			$file = 'content-instructor-profile.php';
 		} else {
 			if ( ! is_singular( PostTypes::COURSE ) ) {
 				return '';

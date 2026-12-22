@@ -949,6 +949,21 @@
 			start();
 		} else if ( config( learn ).loggedIn === '1' ) {
 			loadOverview();
+			openLinkedResult();
+		}
+
+		// The dashboard's Review link (?shapelms_review=<attempt id>) opens that result once.
+		function openLinkedResult() {
+			var url = new URL( window.location.href );
+			var id = parseInt( url.searchParams.get( 'shapelms_review' ) || '', 10 );
+			if ( ! id ) {
+				return;
+			}
+			url.searchParams.delete( 'shapelms_review' );
+			if ( window.history.replaceState ) {
+				window.history.replaceState( null, '', url.toString() );
+			}
+			showResult( id );
 		}
 	}
 
@@ -973,10 +988,15 @@
 					if ( ( field.type === 'checkbox' || field.type === 'radio' ) && ! field.checked ) {
 						return;
 					}
+					var nested = field.name.match( /^([^\[\]]+)\[([^\[\]]+)\]$/ );
 					if ( field.name.slice( -2 ) === '[]' ) {
 						var key = field.name.slice( 0, -2 );
 						body[ key ] = body[ key ] || [];
 						body[ key ].push( field.value );
+					} else if ( nested ) {
+						// name="social[website]" becomes { social: { website: ... } }.
+						body[ nested[ 1 ] ] = body[ nested[ 1 ] ] || {};
+						body[ nested[ 1 ] ][ nested[ 2 ] ] = field.value;
 					} else {
 						body[ field.name ] = field.type === 'checkbox' ? true : field.value;
 					}
@@ -1245,6 +1265,441 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* Dropdown menus: [data-shapelms-menu]                                */
+	/* ------------------------------------------------------------------ */
+
+	function initMenus() {
+		var open = null;
+
+		function close( restoreFocus ) {
+			if ( ! open ) {
+				return;
+			}
+			var toggle = open.querySelector( '[data-shapelms-menu-toggle]' );
+			var list = open.querySelector( '.shapelms-menu__list' );
+			list.hidden = true;
+			list.classList.remove( 'is-open' );
+			toggle.setAttribute( 'aria-expanded', 'false' );
+			if ( restoreFocus ) {
+				toggle.focus();
+			}
+			open = null;
+		}
+
+		// The list is position: fixed so a scrolling table does not clip it.
+		function place( menu ) {
+			var toggle = menu.querySelector( '[data-shapelms-menu-toggle]' );
+			var list = menu.querySelector( '.shapelms-menu__list' );
+			var rect = toggle.getBoundingClientRect();
+			var rtl = document.documentElement.dir === 'rtl';
+			list.style.top = '0px';
+			list.style.left = '0px';
+			var width = list.offsetWidth;
+			var height = list.offsetHeight;
+			var left = rtl || menu.closest( '.shapelms-table__actions' ) ? rect.right - width : rect.left;
+			left = Math.max( 8, Math.min( left, window.innerWidth - width - 8 ) );
+			var top = rect.bottom + 6;
+			if ( top + height > window.innerHeight - 8 && rect.top - height - 6 > 8 ) {
+				top = rect.top - height - 6;
+			}
+			list.style.left = left + 'px';
+			list.style.top = top + 'px';
+		}
+
+		document.addEventListener( 'click', function ( e ) {
+			var toggle = e.target.closest ? e.target.closest( '[data-shapelms-menu-toggle]' ) : null;
+			if ( toggle ) {
+				e.preventDefault();
+				var menu = toggle.closest( '[data-shapelms-menu]' );
+				if ( open === menu ) {
+					close( false );
+					return;
+				}
+				close( false );
+				var list = menu.querySelector( '.shapelms-menu__list' );
+				list.hidden = false;
+				place( menu );
+				list.classList.add( 'is-open' );
+				toggle.setAttribute( 'aria-expanded', 'true' );
+				open = menu;
+				var first = list.querySelector( 'button:not([disabled]), a' );
+				if ( first ) {
+					first.focus( { preventScroll: true } );
+				}
+				return;
+			}
+			if ( open && ( ! open.contains( e.target ) || ( e.target.closest && e.target.closest( '.shapelms-menu__item' ) ) ) ) {
+				close( false );
+			}
+		} );
+
+		document.addEventListener( 'keydown', function ( e ) {
+			if ( ! open ) {
+				return;
+			}
+			if ( e.key === 'Escape' ) {
+				close( true );
+				return;
+			}
+			if ( e.key === 'ArrowDown' || e.key === 'ArrowUp' ) {
+				var items = Array.prototype.slice.call( open.querySelectorAll( '.shapelms-menu__list button, .shapelms-menu__list a' ) );
+				if ( ! items.length ) {
+					return;
+				}
+				e.preventDefault();
+				var i = items.indexOf( document.activeElement );
+				i = e.key === 'ArrowDown' ? ( i + 1 ) % items.length : ( i <= 0 ? items.length - 1 : i - 1 );
+				items[ i ].focus();
+			}
+		} );
+
+		window.addEventListener( 'resize', function () {
+			close( false );
+		} );
+		window.addEventListener( 'scroll', function () {
+			close( false );
+		}, true );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Table search: [data-shapelms-table-search] filters rows by data-search */
+	/* ------------------------------------------------------------------ */
+
+	function initTableSearch() {
+		document.querySelectorAll( '[data-shapelms-table-search]' ).forEach( function ( input ) {
+			var root = input.closest( '[data-shapelms-bulk]' ) || document;
+			input.addEventListener( 'input', function () {
+				var q = input.value.trim().toLowerCase();
+				var shown = 0;
+				root.querySelectorAll( 'tbody tr[data-search]' ).forEach( function ( row ) {
+					var hit = ! q || row.getAttribute( 'data-search' ).toLowerCase().indexOf( q ) !== -1;
+					row.hidden = ! hit;
+					if ( hit ) {
+						shown++;
+					} else {
+						var box = row.querySelector( '[data-shapelms-bulk-item]' );
+						if ( box && box.checked ) {
+							box.checked = false;
+							box.dispatchEvent( new Event( 'change' ) );
+						}
+					}
+				} );
+				var empty = root.querySelector( '[data-shapelms-table-empty]' );
+				if ( empty ) {
+					empty.hidden = shown > 0;
+				}
+				root.dispatchEvent( new CustomEvent( 'shapelms:bulk-refresh' ) );
+			} );
+		} );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Bulk actions: [data-shapelms-bulk] with checkbox rows               */
+	/* ------------------------------------------------------------------ */
+
+	function initBulk() {
+		document.querySelectorAll( '[data-shapelms-bulk]' ).forEach( function ( root ) {
+			var all = root.querySelector( '[data-shapelms-bulk-all]' );
+			var bar = root.querySelector( '[data-shapelms-bulk-bar]' );
+			var count = root.querySelector( '[data-shapelms-bulk-count]' );
+			var items = Array.prototype.slice.call( root.querySelectorAll( '[data-shapelms-bulk-item]' ) );
+			if ( ! bar || ! items.length ) {
+				return;
+			}
+
+			function visible() {
+				return items.filter( function ( item ) {
+					var row = item.closest( 'tr' );
+					return ! row || ! row.hidden;
+				} );
+			}
+
+			function checked() {
+				return items.filter( function ( item ) {
+					return item.checked;
+				} );
+			}
+
+			function refresh() {
+				var n = checked().length;
+				var pool = visible().length;
+				bar.hidden = n === 0;
+				root.classList.toggle( 'has-selection', n > 0 );
+				if ( all ) {
+					all.checked = n > 0 && n === pool;
+					all.indeterminate = n > 0 && n < pool;
+				}
+				if ( count ) {
+					count.textContent = n === 1 ? count.getAttribute( 'data-one' ) : sprintf( count.getAttribute( 'data-many' ) || '%d', n );
+				}
+				items.forEach( function ( item ) {
+					var row = item.closest( 'tr' );
+					if ( row ) {
+						row.classList.toggle( 'is-selected', item.checked );
+					}
+				} );
+			}
+
+			if ( all ) {
+				all.addEventListener( 'change', function () {
+					var on = all.checked;
+					visible().forEach( function ( item ) {
+						item.checked = on;
+					} );
+					refresh();
+				} );
+			}
+			items.forEach( function ( item ) {
+				item.addEventListener( 'change', refresh );
+			} );
+			root.addEventListener( 'shapelms:bulk-refresh', refresh );
+
+			var clear = root.querySelector( '[data-shapelms-bulk-clear]' );
+			if ( clear ) {
+				clear.addEventListener( 'click', function () {
+					items.forEach( function ( item ) {
+						item.checked = false;
+					} );
+					refresh();
+					if ( all ) {
+						all.focus();
+					}
+				} );
+			}
+
+			root.querySelectorAll( '[data-shapelms-bulk-run]' ).forEach( function ( run ) {
+				run.addEventListener( 'click', function () {
+					var need = run.getAttribute( 'data-need' );
+					var selected = checked().filter( function ( item ) {
+						return ! need || item.getAttribute( 'data-can-' + need ) === '1';
+					} );
+					var skipped = checked().length - selected.length;
+					if ( ! selected.length ) {
+						window.alert( __( 'You are not allowed to do this with the selected courses.', 'shapelms' ) );
+						return;
+					}
+					var question = selected.length === 1 ? run.getAttribute( 'data-confirm-one' ) : run.getAttribute( 'data-confirm-many' );
+					if ( question && ! window.confirm( sprintf( question, selected.length ) ) ) {
+						return;
+					}
+
+					var fixedBody = null;
+					try {
+						fixedBody = JSON.parse( run.getAttribute( 'data-body' ) || 'null' );
+					} catch ( err ) {
+						fixedBody = null;
+					}
+					var itemBody = run.getAttribute( 'data-item-body' );
+					var failed = [];
+					root.classList.add( 'is-busy' );
+					root.setAttribute( 'aria-busy', 'true' );
+
+					// One request at a time keeps the server load flat and the error list in order.
+					selected
+						.reduce( function ( chain, item ) {
+							return chain.then( function () {
+								var body = fixedBody;
+								if ( itemBody ) {
+									try {
+										body = JSON.parse( item.getAttribute( 'data-' + itemBody ) || 'null' );
+									} catch ( err ) {
+										body = null;
+									}
+								}
+								return api( item, item.getAttribute( 'data-shapelms-bulk-item' ), { method: run.getAttribute( 'data-method' ) || 'POST', body: body } ).catch( function ( err ) {
+									failed.push( ( item.getAttribute( 'data-title' ) || '' ) + ': ' + err.message );
+								} );
+							} );
+						}, Promise.resolve() )
+						.then( function () {
+							if ( skipped > 0 ) {
+								failed.push( sprintf( _n( '%d course was skipped: you may not change it.', '%d courses were skipped: you may not change them.', skipped, 'shapelms' ), skipped ) );
+							}
+							if ( failed.length ) {
+								window.alert( failed.join( '\n' ) );
+							}
+							window.location.reload();
+						} );
+				} );
+			} );
+
+			refresh();
+		} );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Dashboard quiz attempt filters                                      */
+	/* ------------------------------------------------------------------ */
+
+	function initAttemptFilters() {
+		document.querySelectorAll( 'form[data-shapelms-attempt-filters], form[data-shapelms-list-filters]' ).forEach( function ( form ) {
+			form.querySelectorAll( 'select[data-shapelms-autosubmit]' ).forEach( function ( select ) {
+				select.addEventListener( 'change', function () {
+					// A quiz of the old course would match nothing in the new one.
+					var quiz = form.querySelector( 'select[name="quiz_id"]' );
+					if ( select.name === 'course_id' && quiz ) {
+						quiz.value = '';
+					}
+					form.querySelectorAll( 'select[data-shapelms-depends="' + select.name + '"]' ).forEach( function ( child ) {
+						child.value = '';
+					} );
+					// A new filter starts from the first page.
+					var paged = form.querySelector( 'input[name="paged"]' );
+					if ( paged ) {
+						paged.value = '';
+					}
+					if ( form.requestSubmit ) {
+						form.requestSubmit();
+					} else {
+						form.submit();
+					}
+				} );
+			} );
+			// Empty fields stay out of the URL, so shared links stay short.
+			form.addEventListener( 'submit', function () {
+				Array.prototype.forEach.call( form.elements, function ( field ) {
+					if ( field.name && field.value === '' && field.tagName !== 'BUTTON' ) {
+						field.disabled = true;
+					}
+				} );
+			} );
+		} );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Dashboard profile: photos and display name choices                  */
+	/* ------------------------------------------------------------------ */
+
+	function initProfile() {
+		var box = document.querySelector( '[data-shapelms-profile-photos]' );
+
+		if ( box ) {
+			var msg = box.querySelector( '[data-photo-message]' );
+
+			var apply = function ( type, res ) {
+				var removeBtn = box.querySelector( '[data-photo-remove="' + type + '"]' );
+				var preview = box.querySelector( '[data-photo-preview="' + type + '"]' );
+				if ( type === 'avatar' ) {
+					preview.src = res.avatar;
+					// Keep the dashboard sidebar picture in step.
+					var side = document.querySelector( '.shapelms-dashboard__user img' );
+					if ( side ) {
+						side.src = res.avatar;
+					}
+					removeBtn.hidden = ! res.avatar_id;
+				} else {
+					preview.style.backgroundImage = res.cover ? 'url("' + res.cover + '")' : '';
+					preview.classList.toggle( 'has-photo', !! res.cover );
+					removeBtn.hidden = ! res.cover_id;
+				}
+			};
+
+			box.querySelectorAll( '[data-photo-upload]' ).forEach( function ( input ) {
+				input.addEventListener( 'change', function () {
+					var type = input.getAttribute( 'data-photo-upload' );
+					var file = input.files && input.files[ 0 ];
+					if ( ! file ) {
+						return;
+					}
+					var cfg = config( box );
+					var data = new FormData();
+					data.append( 'type', type );
+					data.append( 'file', file );
+					message( msg, __( 'Uploading…', 'shapelms' ) );
+					box.classList.add( 'is-busy' );
+					fetch( ( cfg.restUrl || '' ) + 'instructors/me/photo', {
+						method: 'POST',
+						headers: { 'X-WP-Nonce': cfg.restNonce || '' },
+						credentials: 'same-origin',
+						body: data,
+					} )
+						.then( function ( response ) {
+							return response.json().then( function ( json ) {
+								if ( ! response.ok ) {
+									throw new Error( json && json.message ? json.message : __( 'Something went wrong.', 'shapelms' ) );
+								}
+								return json;
+							} );
+						} )
+						.then( function ( res ) {
+							apply( type, res );
+							message( msg, __( 'Photo saved.', 'shapelms' ), 'success' );
+						} )
+						.catch( function ( err ) {
+							message( msg, err.message, 'error' );
+						} )
+						.then( function () {
+							input.value = '';
+							box.classList.remove( 'is-busy' );
+						} );
+				} );
+			} );
+
+			box.querySelectorAll( '[data-photo-remove]' ).forEach( function ( button ) {
+				button.addEventListener( 'click', function () {
+					var type = button.getAttribute( 'data-photo-remove' );
+					box.classList.add( 'is-busy' );
+					api( box, 'instructors/me/photo', { method: 'DELETE', body: { type: type } } )
+						.then( function ( res ) {
+							apply( type, res );
+							message( msg, __( 'Photo removed.', 'shapelms' ), 'success' );
+						} )
+						.catch( function ( err ) {
+							message( msg, err.message, 'error' );
+						} )
+						.then( function () {
+							box.classList.remove( 'is-busy' );
+						} );
+				} );
+			} );
+		}
+
+		// Rebuild the "display name" choices as the first and last name change.
+		var select = document.querySelector( 'select[data-display-name]' );
+		if ( select && select.form ) {
+			var base = [];
+			try {
+				base = JSON.parse( select.getAttribute( 'data-display-name' ) ) || [];
+			} catch ( e ) {
+				base = [];
+			}
+			var first = select.form.querySelector( '[name="first_name"]' );
+			var last = select.form.querySelector( '[name="last_name"]' );
+			var rebuild = function () {
+				var f = first ? first.value.trim() : '';
+				var l = last ? last.value.trim() : '';
+				var current = select.value;
+				var options = base.slice();
+				if ( f ) {
+					options.push( f );
+				}
+				if ( l ) {
+					options.push( l );
+				}
+				if ( f && l ) {
+					options.push( f + ' ' + l, l + ' ' + f );
+				}
+				options = options.filter( function ( value, index ) {
+					return value && options.indexOf( value ) === index;
+				} );
+				select.innerHTML = '';
+				options.forEach( function ( value ) {
+					var option = document.createElement( 'option' );
+					option.value = value;
+					option.textContent = value;
+					option.selected = value === current;
+					select.appendChild( option );
+				} );
+			};
+			[ first, last ].forEach( function ( input ) {
+				if ( input ) {
+					input.addEventListener( 'input', rebuild );
+				}
+			} );
+		}
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* Boot                                                                */
 	/* ------------------------------------------------------------------ */
 
@@ -1255,10 +1710,15 @@
 		initLearn();
 		initQuiz();
 		initForms();
+		initProfile();
 		initActions();
+		initMenus();
+		initTableSearch();
+		initBulk();
 		initFilters();
 		initVideoModal();
 		initTabs();
+		initAttemptFilters();
 		document.dispatchEvent( new CustomEvent( 'shapelms:ready', { detail: { api: api, config: config, el: el, message: message } } ) );
 	}
 

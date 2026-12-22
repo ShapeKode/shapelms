@@ -1,55 +1,129 @@
 <?php
 /**
- * Dashboard: instructor announcements.
+ * Dashboard: instructor announcements, with a fold-away composer, course filter and search.
  *
  * @var array $args { user }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use ShapeLMS\Frontend\Dashboard;
+
 $shapelms_user_id = (int) $args['user']->ID;
 $shapelms_ids     = \ShapeLMS\Services\InstructorService::course_ids( $shapelms_user_id );
-$shapelms_items   = \ShapeLMS\Modules\Announcements\Module::for_user( 0, $shapelms_user_id );
-$shapelms_items   = array_filter(
-	$shapelms_items,
-	static function ( $item ) use ( $shapelms_ids ) {
-		return in_array( (int) $item['course_id'], $shapelms_ids, true );
+$shapelms_base    = Dashboard::url( 'announcements' );
+$shapelms_per     = 10;
+$shapelms_all     = array_values(
+	array_filter(
+		\ShapeLMS\Modules\Announcements\Module::for_user( 0, $shapelms_user_id ),
+		static function ( $item ) use ( $shapelms_ids ) {
+			return in_array( (int) $item['course_id'], $shapelms_ids, true );
+		}
+	)
+);
+
+$shapelms_filters = Dashboard::list_filters(
+	array(
+		'q'         => 'text',
+		'course_id' => 'int',
+	)
+);
+
+$shapelms_courses = array();
+foreach ( $shapelms_ids as $shapelms_id ) {
+	$shapelms_courses[ $shapelms_id ] = get_the_title( $shapelms_id );
+}
+asort( $shapelms_courses, SORT_NATURAL | SORT_FLAG_CASE );
+
+if ( ! isset( $shapelms_courses[ $shapelms_filters['course_id'] ] ) ) {
+	$shapelms_filters['course_id'] = 0;
+}
+
+$shapelms_items = array_filter(
+	$shapelms_all,
+	static function ( $item ) use ( $shapelms_filters ) {
+		return ( ! $shapelms_filters['course_id'] || (int) $item['course_id'] === $shapelms_filters['course_id'] )
+			&& Dashboard::matches( $shapelms_filters['q'], $item['title'], $item['content'] );
 	}
 );
+
+$shapelms_total = count( $shapelms_items );
+$shapelms_page  = $shapelms_filters['paged'];
+$shapelms_items = Dashboard::list_page( $shapelms_items, $shapelms_page, $shapelms_per );
+$shapelms_keep  = Dashboard::list_keep( $shapelms_filters );
 ?>
-<h2><?php esc_html_e( 'Announcements', 'shapelms' ); ?></h2>
+<div class="shapelms-dashboard__head">
+	<div>
+		<h2><?php esc_html_e( 'Announcements', 'shapelms' ); ?></h2>
+		<p class="shapelms-dashboard__sub"><?php esc_html_e( 'Share news and updates with the students of your courses.', 'shapelms' ); ?></p>
+	</div>
+</div>
 
 <?php if ( $shapelms_ids ) : ?>
-	<form class="shapelms-box" data-shapelms-form="announcements" data-reload="1" data-success="<?php esc_attr_e( 'Announcement posted.', 'shapelms' ); ?>">
-		<h3><?php esc_html_e( 'New announcement', 'shapelms' ); ?></h3>
-		<div class="shapelms-field">
-			<label for="shapelms-ann-course"><?php esc_html_e( 'Course', 'shapelms' ); ?></label>
-			<select id="shapelms-ann-course" class="shapelms-select" name="course_id" required>
-				<?php foreach ( $shapelms_ids as $shapelms_id ) : ?>
-					<option value="<?php echo esc_attr( (string) $shapelms_id ); ?>"><?php echo esc_html( get_the_title( $shapelms_id ) ); ?></option>
-				<?php endforeach; ?>
-			</select>
-		</div>
-		<div class="shapelms-field">
-			<label for="shapelms-ann-title"><?php esc_html_e( 'Title', 'shapelms' ); ?></label>
-			<input id="shapelms-ann-title" class="shapelms-input" type="text" name="title" required maxlength="200">
-		</div>
-		<div class="shapelms-field">
-			<label for="shapelms-ann-content"><?php esc_html_e( 'Message', 'shapelms' ); ?></label>
-			<textarea id="shapelms-ann-content" class="shapelms-textarea" name="content" required maxlength="5000"></textarea>
-		</div>
-		<div class="shapelms-field">
-			<label><input type="checkbox" name="notify" value="1" checked> <?php esc_html_e( 'Email enrolled students', 'shapelms' ); ?></label>
-		</div>
-		<button type="submit" class="shapelms-btn shapelms-btn--primary"><?php esc_html_e( 'Post announcement', 'shapelms' ); ?></button>
-		<p data-shapelms-form-message aria-live="polite"></p>
-	</form>
+	<details class="shapelms-box shapelms-composer"<?php echo $shapelms_all ? '' : ' open'; ?>>
+		<summary class="shapelms-composer__toggle">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+			<?php esc_html_e( 'New announcement', 'shapelms' ); ?>
+		</summary>
+		<form data-shapelms-form="announcements" data-reload="1" data-success="<?php esc_attr_e( 'Announcement posted.', 'shapelms' ); ?>">
+			<div class="shapelms-field">
+				<label for="shapelms-ann-course"><?php esc_html_e( 'Course', 'shapelms' ); ?></label>
+				<select id="shapelms-ann-course" class="shapelms-select" name="course_id" required>
+					<?php foreach ( $shapelms_courses as $shapelms_id => $shapelms_title ) : ?>
+						<option value="<?php echo esc_attr( (string) $shapelms_id ); ?>" <?php selected( $shapelms_filters['course_id'], $shapelms_id ); ?>><?php echo esc_html( $shapelms_title ); ?></option>
+					<?php endforeach; ?>
+				</select>
+			</div>
+			<div class="shapelms-field">
+				<label for="shapelms-ann-title"><?php esc_html_e( 'Title', 'shapelms' ); ?></label>
+				<input id="shapelms-ann-title" class="shapelms-input" type="text" name="title" required maxlength="200">
+			</div>
+			<div class="shapelms-field">
+				<label for="shapelms-ann-content"><?php esc_html_e( 'Message', 'shapelms' ); ?></label>
+				<textarea id="shapelms-ann-content" class="shapelms-textarea" name="content" required maxlength="5000"></textarea>
+			</div>
+			<div class="shapelms-field">
+				<label><input type="checkbox" name="notify" value="1" checked> <?php esc_html_e( 'Email enrolled students', 'shapelms' ); ?></label>
+			</div>
+			<button type="submit" class="shapelms-btn shapelms-btn--primary"><?php esc_html_e( 'Post announcement', 'shapelms' ); ?></button>
+			<p data-shapelms-form-message aria-live="polite"></p>
+		</form>
+	</details>
 <?php endif; ?>
+
+<?php if ( ! $shapelms_all ) : ?>
+	<div class="shapelms-empty"><p><?php esc_html_e( 'No announcements yet.', 'shapelms' ); ?></p></div>
+	<?php
+	return;
+endif;
+
+if ( count( $shapelms_all ) > 3 || $shapelms_keep ) {
+	shapelms_get_template(
+		'dashboard/parts/list-filters.php',
+		array(
+			'base'    => $shapelms_base,
+			'values'  => $shapelms_filters,
+			'search'  => array(
+				'label'       => __( 'Search announcements', 'shapelms' ),
+				'placeholder' => __( 'Search announcements…', 'shapelms' ),
+			),
+			'selects' => array(
+				array(
+					'param'   => 'course_id',
+					'label'   => __( 'Course', 'shapelms' ),
+					'all'     => __( 'All courses', 'shapelms' ),
+					'options' => $shapelms_courses,
+				),
+			),
+		)
+	);
+}
+?>
 
 <?php if ( $shapelms_items ) : ?>
 	<?php foreach ( $shapelms_items as $shapelms_item ) : ?>
@@ -62,6 +136,11 @@ $shapelms_items   = array_filter(
 			<div class="shapelms-prose"><?php echo wp_kses_post( $shapelms_item['content'] ); ?></div>
 		</article>
 	<?php endforeach; ?>
+
+	<?php echo wp_kses_post( Dashboard::list_pagination( $shapelms_base, $shapelms_keep, $shapelms_total, $shapelms_per, $shapelms_page ) ); ?>
 <?php else : ?>
-	<div class="shapelms-empty"><p><?php esc_html_e( 'No announcements yet.', 'shapelms' ); ?></p></div>
+	<div class="shapelms-empty">
+		<p><?php esc_html_e( 'No announcements match these filters.', 'shapelms' ); ?></p>
+		<a class="shapelms-btn shapelms-btn--secondary" href="<?php echo esc_url( $shapelms_base ); ?>"><?php esc_html_e( 'Clear filters', 'shapelms' ); ?></a>
+	</div>
 <?php endif; ?>
