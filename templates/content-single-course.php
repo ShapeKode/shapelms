@@ -7,7 +7,7 @@
  * - shapelms_single_course_hero:    categories 5, title 10, excerpt 15, facts 20, instructor chips 25
  * - shapelms_single_course_content: outcomes 10, curriculum 20, requirements 30, description 40,
  *                                   audience 50, instructors 60
- * - shapelms_single_course_after:   reviews, Q&A, announcements
+ * - shapelms_single_course_after:   announcements 10, reviews 20
  * - shapelms_single_course_sidebar: enroll box 10
  *
  * Override: theme/shapelms/content-single-course.php
@@ -64,7 +64,7 @@ $shapelms_course    = shapelms()->get( \ShapeLMS\Services\CourseService::class )
 			do_action( 'shapelms_single_course_content', $shapelms_course_id, $shapelms_course );
 
 			/**
-			 * Fires after the main course sections (reviews, Q&A, announcements hook here).
+			 * Fires after the main course sections (announcements and reviews hook here).
 			 *
 			 * @param int   $course_id Course id.
 			 * @param array $course    Course data.

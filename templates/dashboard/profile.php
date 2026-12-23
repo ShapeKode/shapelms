@@ -93,7 +93,7 @@ $shapelms_max     = size_format( \ShapeLMS\Services\ProfileService::max_photo_si
 			<input id="shapelms-email" class="shapelms-input" type="email" value="<?php echo esc_attr( $shapelms_user->user_email ); ?>" disabled>
 		</div>
 	</div>
-	<p class="shapelms-muted"><?php echo wp_kses_post( sprintf( /* translators: %s: link */ __( 'Change your email and password in your <a href="%s">account settings</a>.', 'shapelms' ), esc_url( admin_url( 'profile.php' ) ) ) ); ?></p>
+	<p class="shapelms-muted"><?php echo wp_kses_post( sprintf( /* translators: 1: WordPress profile link, 2: dashboard settings link */ __( 'Change your email in your <a href="%1$s">WordPress profile</a> and your password in <a href="%2$s">Settings</a>.', 'shapelms' ), esc_url( admin_url( 'profile.php' ) ), esc_url( \ShapeLMS\Frontend\Dashboard::url( 'settings' ) . '#password' ) ) ); ?></p>
 
 	<h3 class="shapelms-profile-form__title"><?php esc_html_e( 'Public profile', 'shapelms' ); ?></h3>
 	<div class="shapelms-field">

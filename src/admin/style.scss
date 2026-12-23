@@ -151,28 +151,40 @@
 	&.is-info { background: #e8eefc; color: var(--shapelms-primary); }
 }
 
-select.shapelms-status-select {
+// Course status pill in the courses table (a compact custom Select).
+.shapelms-select.shapelms-status-select {
+	display: inline-block;
 	width: auto;
-	min-height: 0;
-	padding: 2px 22px 2px 10px;
-	border: 0;
-	border-radius: 999px;
-	background-color: #f0f0f1;
-	background-position: right 4px top 50%;
-	color: #1d2327;
-	font-size: 12px;
-	font-weight: 600;
-	line-height: 1.6;
-	cursor: pointer;
 
-	&.is-success { background-color: #e6f4ea; color: #15803d; }
-	&.is-warning { background-color: #fff4e5; color: #b45309; }
-	&.is-danger { background-color: #fde8e8; color: #b91c1c; }
-	&.is-info { background-color: #e8eefc; color: var(--shapelms-primary); }
+	.shapelms-select__trigger {
+		gap: 4px;
+		width: auto;
+		min-height: 0;
+		padding: 2px 6px 2px 10px;
+		border: 0;
+		border-radius: 999px;
+		background: #f0f0f1;
+		color: #1d2327;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.6;
 
-	&:hover { color: inherit; filter: brightness( 0.97 ); }
-	&:disabled { opacity: 0.6; cursor: wait; }
-	&:focus { outline: 2px solid var(--shapelms-primary); outline-offset: 1px; box-shadow: none; }
+		&:hover:not(:disabled) { filter: brightness(0.96); }
+		&:disabled { opacity: 0.6; cursor: wait; color: inherit; }
+		&:focus-visible { outline: 2px solid var(--shapelms-primary); outline-offset: 1px; }
+	}
+
+	.shapelms-select__chevron {
+		width: 14px;
+		height: 14px;
+		color: currentColor;
+		opacity: 0.7;
+	}
+
+	&.is-success .shapelms-select__trigger { background: #e6f4ea; color: #15803d; }
+	&.is-warning .shapelms-select__trigger { background: #fff4e5; color: #b45309; }
+	&.is-danger .shapelms-select__trigger { background: #fde8e8; color: #b91c1c; }
+	&.is-info .shapelms-select__trigger { background: #e8eefc; color: var(--shapelms-primary); }
 }
 
 .shapelms-toolbar {
@@ -474,6 +486,12 @@ select.shapelms-status-select {
 		.components-button {
 			margin-left: 4px;
 		}
+
+		// Keeps its width so buttons in other rows stay aligned, but is not seen or clicked.
+		.components-button.is-placeholder {
+			visibility: hidden;
+			pointer-events: none;
+		}
 	}
 
 	.is-right {
@@ -575,11 +593,12 @@ select.shapelms-status-select {
 	font-size: 13px;
 	color: var(--shapelms-muted);
 
-	select {
-		min-height: 30px;
-		padding: 0 24px 0 8px;
+	.shapelms-select {
+		width: 76px;
+	}
+
+	.shapelms-select .shapelms-select__trigger {
 		border-color: var(--shapelms-border);
-		font-size: 13px;
 	}
 }
 
@@ -892,6 +911,41 @@ select.shapelms-status-select {
 	&.is-incorrect {
 		border-left-color: #b91c1c;
 	}
+
+	&.is-pending {
+		border-left-color: #2563eb;
+	}
+}
+
+.shapelms-review-q__text {
+	margin: 6px 0;
+	padding: 8px 10px;
+	max-height: 240px;
+	overflow-y: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	background: #fff;
+	border: 1px solid var(--shapelms-border);
+	border-radius: 4px;
+}
+
+.shapelms-attempt-head {
+	display: grid;
+	gap: 2px;
+	margin-bottom: 12px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--shapelms-border);
+}
+
+.shapelms-attempt-score {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+
+	.shapelms-attempt-score__grade {
+		margin-left: auto;
+	}
 }
 
 .shapelms-snackbars {
@@ -931,10 +985,50 @@ select.shapelms-status-select {
 	}
 }
 
+// Builder fields: no blue border or ring on click, only a slightly darker neutral border.
+// Overrides WP admin (input:focus, textarea:focus) and @wordpress/components focus styles.
 .shapelms-builder {
 	display: flex;
 	flex-direction: column;
 	min-height: calc(100vh - 100px);
+
+	input[type="text"],
+	input[type="number"],
+	input[type="url"],
+	input[type="email"],
+	input[type="password"],
+	input[type="search"],
+	input[type="date"],
+	input[type="datetime-local"],
+	input[type="time"],
+	textarea,
+	select {
+		transition: border-color 0.15s ease;
+
+		&:focus,
+		&:focus-visible {
+			border-color: #8c8f94;
+			box-shadow: none;
+			outline: 0;
+		}
+	}
+
+	.components-input-control__container .components-input-control__input:focus ~ .components-input-control__backdrop,
+	.components-input-control__container:focus-within .components-input-control__backdrop {
+		border-color: #8c8f94;
+		box-shadow: none;
+		outline: 0;
+	}
+
+	.components-form-token-field__input-container.is-active {
+		border-color: #8c8f94;
+		box-shadow: none;
+		outline: 0;
+	}
+
+	.components-form-token-field__input-container input[type="text"]:focus {
+		border: 0;
+	}
 
 	&__bar {
 		position: sticky;
@@ -1045,14 +1139,308 @@ select.shapelms-status-select {
 		text-transform: uppercase;
 	}
 
-	&__row {
-		display: flex;
-		gap: 6px;
-		margin-bottom: 6px;
+}
 
-		.components-base-control {
-			flex: 1;
-			margin: 0;
+// Item list (outcomes, requirements, audience): one grouped box, rows divided by hairlines.
+.shapelms-list-editor--items {
+	margin-bottom: 28px;
+
+	.shapelms-list-editor__head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 4px;
+	}
+
+	.shapelms-list-editor__label {
+		margin-bottom: 0;
+		color: #1e1e1e;
+		letter-spacing: 0.02em;
+	}
+
+	.shapelms-list-editor__count {
+		font-size: 12px;
+		color: var(--shapelms-muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.shapelms-list-editor__help {
+		margin: 0 0 10px;
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--shapelms-muted);
+	}
+
+	.shapelms-list-editor__box {
+		border: 1px solid var(--shapelms-border);
+		border-radius: 10px;
+		background: var(--shapelms-bg);
+		box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+		&:hover {
+			border-color: #c3c4c7;
+		}
+
+		&:focus-within {
+			border-color: #8c8f94;
+		}
+	}
+
+	.shapelms-list-editor__list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.shapelms-list-editor__row {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin: 0;
+		padding: 0 6px 0 4px;
+		min-height: 46px;
+		background: var(--shapelms-bg);
+		border-bottom: 1px solid #f0f0f1;
+		transition: background-color 0.12s ease;
+
+		&:first-child {
+			border-radius: 9px 9px 0 0;
+		}
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset-block: 8px;
+			inset-inline-start: 0;
+			width: 3px;
+			border-radius: 0 3px 3px 0;
+			background: var(--shapelms-primary);
+			opacity: 0;
+			transform: scaleY(0.4);
+			transition: opacity 0.15s ease, transform 0.15s ease;
+		}
+
+		&:hover {
+			background: #fafafb;
+		}
+
+		&:focus-within {
+			background: #f7f9ff;
+
+			&::before {
+				opacity: 1;
+				transform: scaleY(1);
+			}
+		}
+
+		&:hover,
+		&:focus-within {
+			.shapelms-list-editor__handle:not(:disabled) {
+				opacity: 1;
+			}
+
+			.shapelms-list-editor__remove {
+				color: #646970;
+			}
+		}
+
+		&.is-dragging {
+			z-index: 2;
+			background: #fff;
+			border-radius: 8px;
+			box-shadow: 0 10px 24px -6px rgba(16, 24, 40, 0.18), 0 0 0 1px rgba(59, 91, 219, 0.35);
+		}
+
+		&.is-empty .shapelms-list-editor__marker {
+			color: #a7aaad;
+			background: #f0f0f1;
+		}
+	}
+
+	.shapelms-list-editor__handle,
+	.shapelms-list-editor__remove {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: #8c8f94;
+		opacity: 0;
+		transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+
+		&:focus-visible {
+			opacity: 1;
+			outline: 2px solid var(--shapelms-primary);
+			outline-offset: 1px;
+		}
+	}
+
+	.shapelms-list-editor__handle {
+		width: 18px;
+		height: 28px;
+		border-radius: 4px;
+		cursor: grab;
+		touch-action: none;
+
+		&:hover {
+			color: #1e1e1e;
+		}
+
+		&:active {
+			cursor: grabbing;
+		}
+
+		&:disabled {
+			cursor: default;
+		}
+	}
+
+	.shapelms-list-editor__marker {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		font-size: 11px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		line-height: 1;
+		color: var(--shapelms-primary);
+		background: #eef2fd;
+		transition: color 0.15s ease, background-color 0.15s ease;
+
+		svg {
+			width: 14px;
+			height: 14px;
+		}
+
+		&.is-check {
+			color: #157f3c;
+			background: #e6f4ea;
+		}
+
+		&.is-requirement {
+			color: #b35c00;
+			background: #fdf1e3;
+		}
+
+		&.is-person {
+			color: #6e45c9;
+			background: #f1ebfc;
+		}
+	}
+
+	// Beats WP admin's input[type="text"] / :focus rules.
+	input.shapelms-list-editor__input[type="text"] {
+		flex: 1;
+		min-width: 0;
+		min-height: 44px;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		box-shadow: none;
+		outline: 0;
+		font-size: 14px;
+		line-height: 1.5;
+		color: #1e1e1e;
+
+		&:focus {
+			border: 0;
+			box-shadow: none;
+			outline: 0;
+		}
+
+		&::placeholder {
+			color: #a7aaad;
+		}
+	}
+
+	.shapelms-list-editor__remove {
+		width: 28px;
+		height: 28px;
+		border-radius: 6px;
+		cursor: pointer;
+		// Always visible so users can see rows are removable.
+		opacity: 1;
+		color: #a7aaad;
+
+		&:hover {
+			color: #cc1818;
+			background: #fcf0f1;
+		}
+	}
+
+	.components-button.shapelms-list-editor__add {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		height: 44px;
+		padding: 0 14px 0 32px;
+		border-radius: 0 0 9px 9px;
+		color: var(--shapelms-primary);
+		font-weight: 500;
+		box-shadow: none;
+
+		&:hover:not(:disabled) {
+			color: #2f4ac0;
+			background: #f7f9ff;
+		}
+
+		&:focus-visible {
+			box-shadow: inset 0 0 0 2px var(--shapelms-primary);
+		}
+
+		svg {
+			flex-shrink: 0;
+		}
+	}
+
+	.shapelms-list-editor__hint {
+		margin-inline-start: auto;
+		font-size: 12px;
+		font-weight: 400;
+		color: #a7aaad;
+		opacity: 0;
+		transition: opacity 0.15s ease;
+
+		kbd {
+			margin-inline-start: 2px;
+			padding: 1px 5px;
+			border: 1px solid #dcdcde;
+			border-bottom-width: 2px;
+			border-radius: 4px;
+			background: #fff;
+			font-family: inherit;
+			font-size: 11px;
+			color: var(--shapelms-muted);
+		}
+	}
+
+	.shapelms-list-editor__box:focus-within .shapelms-list-editor__hint {
+		opacity: 1;
+	}
+
+	// Touch screens have no hover: keep row actions visible.
+	@media (hover: none) {
+		.shapelms-list-editor__handle:not(:disabled) {
+			opacity: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before {
+			transition: none !important;
 		}
 	}
 }
@@ -1319,41 +1707,6 @@ select.shapelms-status-select {
 			width: auto;
 			white-space: nowrap;
 		}
-	}
-}
-
-.shapelms-schedule {
-	margin-bottom: 20px;
-	padding: 16px;
-	border: 1px solid var(--shapelms-border);
-	border-radius: 8px;
-
-	p {
-		margin: 0 0 12px;
-	}
-
-	.shapelms-builder__row {
-		margin-bottom: 8px;
-	}
-
-	.components-notice {
-		margin: 0 0 12px;
-	}
-
-	&__summary {
-		padding: 12px 14px;
-		border-radius: 6px;
-		background: #e8eefc;
-
-		p {
-			margin: 4px 0 10px;
-		}
-	}
-
-	&__actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
 	}
 }
 
@@ -1885,5 +2238,550 @@ select.shapelms-status-select {
 	td:last-child {
 		width: 1%;
 		white-space: nowrap;
+	}
+}
+
+/* Builder: course media cards (featured image + intro video). */
+.shapelms-course-media {
+	margin: 8px 0 24px;
+
+	&__heading {
+		margin: 0 0 12px;
+		padding-bottom: 10px;
+		font-size: 15px;
+		border-bottom: 1px solid var(--shapelms-border);
+	}
+}
+
+.shapelms-media-card {
+	display: grid;
+	grid-template-columns: minmax(180px, 38%) 1fr;
+	gap: 20px;
+	padding: 16px;
+	margin-bottom: 12px;
+	border: 1px solid var(--shapelms-border);
+	border-radius: var(--shapelms-radius);
+	background: var(--shapelms-bg);
+
+	&__stage {
+		position: relative;
+		// Same shape as the course cards, so the preview shows the real crop.
+		aspect-ratio: 16 / 10;
+		border-radius: 8px;
+		overflow: hidden;
+		align-self: start;
+
+		&.is-empty {
+			border: 1.5px dashed color-mix(in srgb, var(--shapelms-primary) 40%, transparent);
+			background: color-mix(in srgb, var(--shapelms-primary) 4%, #fff);
+		}
+
+		&.is-filled {
+			background: #1e1e1e;
+		}
+
+		&.is-over {
+			border-color: var(--shapelms-primary);
+			border-style: solid;
+		}
+
+		> img,
+		> iframe,
+		> video {
+			display: block;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+			border: 0;
+		}
+
+		> video {
+			object-fit: contain;
+		}
+	}
+
+	&__drop {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		width: 100%;
+		height: 100%;
+		padding: 12px;
+		border: 0;
+		background: none;
+		color: #1e1e1e;
+		font-size: 13px;
+		font-weight: 600;
+		cursor: pointer;
+
+		&:focus-visible {
+			outline: 2px solid var(--shapelms-primary);
+			outline-offset: -4px;
+			border-radius: 8px;
+		}
+	}
+
+	&__drop-icon {
+		display: grid;
+		place-items: center;
+		width: 48px;
+		height: 48px;
+		border-radius: 50%;
+		background: color-mix(in srgb, var(--shapelms-primary) 12%, #fff);
+
+		svg {
+			fill: var(--shapelms-primary);
+		}
+	}
+
+	&__drop-hint {
+		font-size: 12px;
+		font-weight: 400;
+		color: var(--shapelms-muted);
+	}
+
+	&__overlay {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		background: color-mix(in srgb, var(--shapelms-primary) 82%, transparent);
+		color: #fff;
+		font-weight: 600;
+		pointer-events: none;
+
+		.components-spinner {
+			margin: 0;
+		}
+	}
+
+	&__oembed {
+		position: relative;
+		height: 100%;
+
+		img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	&__badge {
+		position: absolute;
+		left: 8px;
+		bottom: 8px;
+		padding: 2px 8px;
+		border-radius: 999px;
+		background: rgba(0, 0, 0, 0.7);
+		color: #fff;
+		font-size: 11px;
+	}
+
+	&__placeholder {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		height: 100%;
+		padding: 12px;
+		color: #ddd;
+		text-align: center;
+		font-size: 12px;
+
+		svg {
+			fill: currentColor;
+		}
+	}
+
+	&__body {
+		min-width: 0;
+	}
+
+	&__title {
+		margin: 2px 0 8px;
+		font-size: 14px;
+	}
+
+	&__text {
+		margin: 0 0 6px;
+		font-size: 13px;
+		line-height: 1.6;
+	}
+
+	&__file {
+		margin: 8px 0 4px;
+		font-size: 12px;
+		color: var(--shapelms-muted);
+		word-break: break-all;
+	}
+
+	&__checks {
+		margin: 6px 0 0;
+		padding: 0;
+		list-style: none;
+
+		&:empty {
+			display: none;
+		}
+	}
+
+	&__check {
+		display: flex;
+		align-items: flex-start;
+		gap: 6px;
+		margin: 0 0 4px;
+		font-size: 12px;
+		line-height: 18px;
+
+		svg {
+			flex: none;
+		}
+
+		&.is-ok svg {
+			fill: #008a20;
+		}
+
+		&.is-warn {
+			color: #8a4b00;
+
+			svg {
+				fill: #dba617;
+			}
+		}
+
+		&.is-info svg {
+			fill: var(--shapelms-primary);
+		}
+	}
+
+	&__actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	&__sources {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 2px;
+		margin: 6px 0 10px;
+		padding: 3px;
+		border-radius: 8px;
+		background: var(--shapelms-bg-soft);
+
+		button {
+			padding: 5px 10px;
+			border: 0;
+			border-radius: 6px;
+			background: none;
+			color: #1e1e1e;
+			font-size: 12px;
+			cursor: pointer;
+
+			&.is-active {
+				background: #fff;
+				color: var(--shapelms-primary);
+				font-weight: 600;
+				box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+			}
+
+			&:focus-visible {
+				outline: 2px solid var(--shapelms-primary);
+			}
+		}
+	}
+
+	&__url {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+
+		// The panel gives every control a bottom margin; here it would push the buttons off the input's line.
+		.components-base-control {
+			flex: 1;
+			margin-bottom: 0;
+		}
+
+		.components-button {
+			flex: none;
+			height: 40px;
+		}
+	}
+
+	&__cover {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1px solid var(--shapelms-border);
+		font-size: 13px;
+
+		strong,
+		.shapelms-muted {
+			display: block;
+		}
+
+		.shapelms-media-card__actions {
+			margin-top: 4px;
+			gap: 12px;
+		}
+	}
+
+	&__cover-thumb {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 80px;
+		aspect-ratio: 16 / 10;
+		border-radius: 6px;
+		overflow: hidden;
+		background: var(--shapelms-bg-soft);
+
+		img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	&__error {
+		margin: 8px 0 0;
+		color: #b32d2e;
+		font-size: 12px;
+	}
+}
+
+@media (max-width: 782px) {
+	.shapelms-media-card {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* Custom dropdown (src/shared/Select.js) ------------------------------- */
+
+.shapelms-select {
+	position: relative;
+	min-width: 0;
+
+	// Same look as the WP components labels next to it.
+	.shapelms-select__label {
+		display: block;
+		margin-bottom: 8px;
+		padding: 0;
+		font-size: 11px;
+		font-weight: 500;
+		line-height: 1.4;
+		text-transform: uppercase;
+		color: #1e1e1e;
+	}
+
+	.components-base-control__help {
+		margin: 8px 0 0;
+		font-size: 12px;
+		font-style: normal;
+		line-height: 1.5;
+		color: #757575;
+	}
+}
+
+// Two classes so theme button styles (front-end builder) do not win.
+.shapelms-select .shapelms-select__trigger {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 40px;
+	margin: 0;
+	padding: 0 10px 0 12px;
+	border: 1px solid #8c8f94;
+	border-radius: 4px;
+	background: #fff;
+	color: #1e1e1e;
+	font: inherit;
+	font-size: 13px;
+	line-height: 1.4;
+	text-align: start;
+	cursor: pointer;
+	transition: border-color 0.15s ease, background-color 0.15s ease;
+
+	&:hover {
+		border-color: #50575e;
+	}
+
+	&:focus,
+	&:focus-visible {
+		outline: 0;
+		box-shadow: none;
+		border-color: #50575e;
+	}
+
+	&:disabled {
+		cursor: default;
+		color: #a7aaad;
+		background: #f6f7f7;
+		border-color: #dcdcde;
+	}
+
+}
+
+.shapelms-select.is-open .shapelms-select__trigger {
+	border-color: #50575e;
+}
+
+.shapelms-select.is-compact .shapelms-select__trigger {
+	min-height: 32px;
+	padding: 0 6px 0 10px;
+}
+
+.shapelms-select__value {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.shapelms-select__chevron {
+	flex-shrink: 0;
+	color: #757575;
+	transition: transform 0.18s ease;
+
+	.shapelms-select.is-open & {
+		transform: rotate(180deg);
+	}
+}
+
+.shapelms-select__popover {
+	position: fixed;
+	z-index: 1000010; // Above WP modals (100000).
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	padding: 4px;
+	border: 1px solid #e0e0e0;
+	border-radius: 8px;
+	background: #fff;
+	box-shadow: 0 12px 32px -8px rgba(16, 24, 40, 0.18), 0 2px 6px rgba(16, 24, 40, 0.06);
+	font-size: 13px;
+	animation: shapelms-select-in 0.12s ease-out;
+
+	&.is-up {
+		animation-name: shapelms-select-in-up;
+	}
+}
+
+@keyframes shapelms-select-in {
+	from { opacity: 0; transform: translateY(-4px); }
+	to { opacity: 1; transform: none; }
+}
+
+@keyframes shapelms-select-in-up {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: none; }
+}
+
+.shapelms-select__search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 36px;
+	margin-bottom: 4px;
+	padding: 0 10px;
+	border-bottom: 1px solid #f0f0f1;
+	color: #8c8f94;
+
+	svg {
+		flex-shrink: 0;
+	}
+}
+
+.shapelms-select__query {
+	color: #1e1e1e;
+
+	&::after {
+		content: "";
+		display: inline-block;
+		width: 1px;
+		height: 1em;
+		margin-inline-start: 1px;
+		vertical-align: -2px;
+		background: currentColor;
+		animation: shapelms-select-caret 1s steps(1) infinite;
+	}
+}
+
+@keyframes shapelms-select-caret {
+	50% { opacity: 0; }
+}
+
+.shapelms-select__list {
+	margin: 0;
+	padding: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	list-style: none;
+}
+
+.shapelms-select__option {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: 6px;
+	color: #1e1e1e;
+	line-height: 1.4;
+	cursor: pointer;
+	user-select: none;
+
+	&.is-active {
+		background: #f2f4f8;
+	}
+
+	&.is-selected {
+		color: var(--shapelms-primary);
+		font-weight: 500;
+	}
+
+	&.is-selected.is-active {
+		background: #eef2fd;
+	}
+
+	&.is-disabled {
+		color: #a7aaad;
+		cursor: default;
+	}
+}
+
+.shapelms-select__option-label {
+	flex: 1;
+	min-width: 0;
+}
+
+.shapelms-select__check {
+	flex-shrink: 0;
+}
+
+.shapelms-select__empty {
+	padding: 10px;
+	color: var(--shapelms-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.shapelms-select__popover,
+	.shapelms-select__query::after {
+		animation: none;
+	}
+
+	.shapelms-select__chevron {
+		transition: none;
 	}
 }

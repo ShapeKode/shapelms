@@ -2,12 +2,13 @@
  * Reports.
  */
 import { useEffect, useRef, useState } from '@wordpress/element';
-import { Button, SelectControl } from '@wordpress/components';
+import { Button } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { get, errorMessage } from '../../shared/api';
 import { takePreloadedData } from '../../shared/hooks';
 import { PageHeader, Card, StatCard, Loading, ErrorNotice, DataTable } from '../../shared/components';
 import LineChart from '../components/LineChart';
+import Select from '../../shared/Select';
 
 // Course filter list; must match the preload in Admin/Menu.php.
 const COURSE_QUERY = { status: 'any', per_page: 100 };
@@ -91,8 +92,8 @@ export default function Reports( { config } ) {
 			<PageHeader title={ __( 'Reports', 'shapelms' ) } actions={ <Button variant="secondary" onClick={ exportCsv } disabled={ ! rows }>{ __( 'Export CSV', 'shapelms' ) }</Button> } />
 			<ErrorNotice message={ error } />
 			<div className="shapelms-toolbar shapelms-toolbar--plain">
-				<SelectControl value={ range } onChange={ setRange } options={ [ { value: '7', label: __( 'Last 7 days', 'shapelms' ) }, { value: '30', label: __( 'Last 30 days', 'shapelms' ) }, { value: '90', label: __( 'Last 90 days', 'shapelms' ) }, { value: '365', label: __( 'Last year', 'shapelms' ) } ] } __nextHasNoMarginBottom />
-				<SelectControl value={ courseId } onChange={ setCourseId } options={ [ { value: '0', label: __( 'All courses', 'shapelms' ) }, ...( courses || [] ).map( ( c ) => ( { value: String( c.id ), label: c.title } ) ) ] } __nextHasNoMarginBottom />
+				<Select value={ range } onChange={ setRange } options={ [ { value: '7', label: __( 'Last 7 days', 'shapelms' ) }, { value: '30', label: __( 'Last 30 days', 'shapelms' ) }, { value: '90', label: __( 'Last 90 days', 'shapelms' ) }, { value: '365', label: __( 'Last year', 'shapelms' ) } ] } __nextHasNoMarginBottom />
+				<Select value={ courseId } onChange={ setCourseId } options={ [ { value: '0', label: __( 'All courses', 'shapelms' ) }, ...( courses || [] ).map( ( c ) => ( { value: String( c.id ), label: c.title } ) ) ] } __nextHasNoMarginBottom />
 			</div>
 			{ ! overview && <Loading /> }
 			{ overview && (

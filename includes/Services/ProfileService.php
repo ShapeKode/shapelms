@@ -375,4 +375,100 @@ class ProfileService {
 
 		return 0;
 	}
+
+	/**
+	 * Wrong current-password tries allowed per user before a short lock.
+	 *
+	 * @return int
+	 */
+	public static function password_attempts() {
+		/**
+		 * Filters how many wrong current passwords a user may enter in the dashboard
+		 * before password changes are locked for 15 minutes.
+		 *
+		 * @param int $attempts Allowed attempts.
+		 */
+		return max( 1, (int) apply_filters( 'shapelms_password_change_attempts', 5 ) );
+	}
+
+	/**
+	 * Changes the password of a signed-in user after checking the current one.
+	 *
+	 * wp_update_user() re-issues the auth cookie of the current session (so the user
+	 * stays signed in) and sends the core "password changed" email. Every other
+	 * session of the user is signed out.
+	 *
+	 * @param int    $user_id  User ID.
+	 * @param string $current  Current password, as typed.
+	 * @param string $password New password, as typed.
+	 * @param string $confirm  New password again.
+	 * @return true|\WP_Error
+	 */
+	public static function change_password( $user_id, $current, $password, $confirm ) {
+		$user = get_userdata( (int) $user_id );
+		if ( ! $user ) {
+			return new \WP_Error( 'shapelms_user_missing', __( 'User not found.', 'shapelms' ), array( 'status' => 404 ) );
+		}
+
+		$lock_key = 'shapelms_pass_tries_' . $user->ID;
+		$tries    = (int) get_transient( $lock_key );
+		if ( $tries >= self::password_attempts() ) {
+			return new \WP_Error( 'shapelms_password_locked', __( 'Too many wrong passwords. Please try again in 15 minutes.', 'shapelms' ), array( 'status' => 429 ) );
+		}
+
+		$current  = (string) $current;
+		$password = (string) $password;
+
+		if ( '' === $current || ! wp_check_password( $current, $user->user_pass, $user->ID ) ) {
+			set_transient( $lock_key, $tries + 1, 15 * MINUTE_IN_SECONDS );
+			return new \WP_Error( 'shapelms_password_wrong', __( 'Your current password is not correct.', 'shapelms' ), array( 'status' => 400, 'field' => 'current_password' ) );
+		}
+
+		$error = \ShapeLMS\Frontend\Auth::password_error( $password );
+		if ( '' !== $error ) {
+			return new \WP_Error( 'shapelms_password_weak', $error, array( 'status' => 400, 'field' => 'new_password' ) );
+		}
+		if ( $password !== (string) $confirm ) {
+			return new \WP_Error( 'shapelms_password_mismatch', __( 'The new passwords do not match.', 'shapelms' ), array( 'status' => 400, 'field' => 'confirm_password' ) );
+		}
+		if ( $password === $current ) {
+			return new \WP_Error( 'shapelms_password_same', __( 'Choose a password that is different from your current one.', 'shapelms' ), array( 'status' => 400, 'field' => 'new_password' ) );
+		}
+
+		// Let password-policy plugins add their rules, as the reset form does.
+		$policy = new \WP_Error();
+		do_action( 'validate_password_reset', $policy, $user ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core hook.
+		if ( $policy->has_errors() ) {
+			return new \WP_Error( 'shapelms_password_policy', implode( ' ', $policy->get_error_messages() ), array( 'status' => 400, 'field' => 'new_password' ) );
+		}
+
+		$token  = wp_get_session_token();
+		$result = wp_update_user(
+			array(
+				'ID'        => $user->ID,
+				'user_pass' => $password,
+			)
+		);
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		delete_transient( $lock_key );
+
+		$sessions = \WP_Session_Tokens::get_instance( $user->ID );
+		if ( '' !== $token ) {
+			$sessions->destroy_others( $token );
+		} else {
+			$sessions->destroy_all();
+		}
+
+		/**
+		 * Fires after a user changed their password from the dashboard.
+		 *
+		 * @param int $user_id User ID.
+		 */
+		do_action( 'shapelms_password_changed', $user->ID );
+
+		return true;
+	}
 }

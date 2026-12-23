@@ -380,9 +380,12 @@ class Module extends AbstractModule {
 			)
 		);
 
+		$enrollment = shapelms()->get( \ShapeLMS\Services\EnrollmentService::class );
+
 		foreach ( $rows as $row ) {
-			// Access ran out: the student is not in the course any more.
-			if ( $row->expires_at && strtotime( $row->expires_at ) < time() ) {
+			// Same rule as the course page: expired access, an ended membership or an add-on that
+			// closed the course means the student is not in the course any more.
+			if ( ! $enrollment->is_enrolled( (int) $row->user_id, (int) $course_id ) ) {
 				continue;
 			}
 

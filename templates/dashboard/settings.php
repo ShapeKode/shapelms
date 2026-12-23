@@ -5,20 +5,58 @@
  * @var array $args { user }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-$shapelms_status = \ShapeLMS\Services\InstructorService::status( (int) $args['user']->ID );
+$shapelms_user   = $args['user'];
+$shapelms_status = \ShapeLMS\Services\InstructorService::status( (int) $shapelms_user->ID );
 ?>
 <h2><?php esc_html_e( 'Settings', 'shapelms' ); ?></h2>
 
+<div class="shapelms-box shapelms-password" id="password">
+	<h3><?php esc_html_e( 'Change password', 'shapelms' ); ?></h3>
+	<p class="shapelms-muted"><?php esc_html_e( 'You stay signed in on this device. Every other device is signed out, and we email you that the password changed.', 'shapelms' ); ?></p>
+
+	<form class="shapelms-password__form" data-shapelms-form="account/password" data-reset="1" data-success="<?php esc_attr_e( 'Your password was changed.', 'shapelms' ); ?>">
+		<?php // Lets password managers file the new password under the right account; it has no name, so it is not sent. ?>
+		<input type="text" class="shapelms-password__username" value="<?php echo esc_attr( $shapelms_user->user_login ); ?>" autocomplete="username" readonly hidden>
+
+		<div class="shapelms-field">
+			<label for="shapelms-current-password"><?php esc_html_e( 'Current password', 'shapelms' ); ?></label>
+			<input id="shapelms-current-password" class="shapelms-input" type="password" name="current_password" required autocomplete="current-password">
+		</div>
+		<div class="shapelms-profile-form__grid">
+			<div class="shapelms-field">
+				<label for="shapelms-new-password"><?php esc_html_e( 'New password', 'shapelms' ); ?></label>
+				<input id="shapelms-new-password" class="shapelms-input" type="password" name="new_password" required minlength="8" pattern="<?php echo esc_attr( \ShapeLMS\Frontend\Auth::PASSWORD_PATTERN ); ?>" title="<?php echo esc_attr( \ShapeLMS\Frontend\Auth::password_hint() ); ?>" aria-describedby="shapelms-new-password-hint" autocomplete="new-password">
+			</div>
+			<div class="shapelms-field">
+				<label for="shapelms-confirm-password"><?php esc_html_e( 'Confirm new password', 'shapelms' ); ?></label>
+				<input id="shapelms-confirm-password" class="shapelms-input" type="password" name="confirm_password" required minlength="8" autocomplete="new-password">
+			</div>
+		</div>
+		<p id="shapelms-new-password-hint" class="shapelms-muted shapelms-password__hint"><?php echo esc_html( \ShapeLMS\Frontend\Auth::password_hint() ); ?></p>
+
+		<label class="shapelms-password__show">
+			<input type="checkbox" data-shapelms-show-passwords>
+			<?php esc_html_e( 'Show passwords', 'shapelms' ); ?>
+		</label>
+
+		<div class="shapelms-password__actions">
+			<button type="submit" class="shapelms-btn shapelms-btn--primary"><?php esc_html_e( 'Change password', 'shapelms' ); ?></button>
+			<a href="<?php echo esc_url( wp_logout_url( shapelms_lostpassword_url() ) ); ?>"><?php esc_html_e( 'Forgot your current password?', 'shapelms' ); ?></a>
+		</div>
+		<p data-shapelms-form-message aria-live="polite"></p>
+	</form>
+</div>
+
 <div class="shapelms-box">
 	<h3><?php esc_html_e( 'Account', 'shapelms' ); ?></h3>
-	<p><?php esc_html_e( 'Update your email, password and personal details in your WordPress profile.', 'shapelms' ); ?></p>
+	<p><?php esc_html_e( 'Change your email address in your WordPress profile.', 'shapelms' ); ?></p>
 	<a class="shapelms-btn shapelms-btn--secondary" href="<?php echo esc_url( admin_url( 'profile.php' ) ); ?>"><?php esc_html_e( 'Edit account', 'shapelms' ); ?></a>
 </div>
 

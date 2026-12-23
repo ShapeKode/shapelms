@@ -56,28 +56,11 @@ class Module extends AbstractModule {
 		}
 
 		add_filter( 'shapelms_course_rating', array( ReviewService::class, 'rating_filter' ), 10, 2 );
-		add_action( 'shapelms_single_course_after', array( $this, 'render' ), 20, 2 );
+		add_action( 'shapelms_single_course_after', 'shapelms_single_course_reviews', 20, 2 );
 		add_filter( 'comments_clauses', array( $this, 'hide_from_comment_queries' ), 10, 2 );
 		add_filter( 'comment_feed_where', array( $this, 'hide_from_feeds' ) );
 		add_filter( 'wp_count_comments', array( $this, 'count_comments' ), 10, 2 );
 		add_action( 'transition_comment_status', array( $this, 'on_status_change' ), 10, 3 );
-	}
-
-	/**
-	 * Renders the reviews section on the single course page.
-	 *
-	 * @param int   $course_id Course id.
-	 * @param array $course    Course data.
-	 * @return void
-	 */
-	public function render( $course_id, $course ) {
-		shapelms_get_template(
-			'parts/reviews.php',
-			array(
-				'course_id' => $course_id,
-				'course'    => $course,
-			)
-		);
 	}
 
 	/**

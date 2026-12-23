@@ -64,16 +64,13 @@ $shapelms_list     = array(
 $shapelms_summary  = $shapelms_repo->summary( $shapelms_query['course_ids'] );
 
 if ( $shapelms_ids ) {
+	// One query for every status tab.
+	$shapelms_by_status = $shapelms_repo->status_counts( $shapelms_query );
 	foreach ( $shapelms_statuses as $shapelms_key => $shapelms_status ) {
-		$shapelms_counts[ $shapelms_key ] = $shapelms_repo->paginate(
-			array_merge(
-				$shapelms_query,
-				array(
-					'status'   => $shapelms_status,
-					'per_page' => 1,
-				)
-			)
-		)['total'];
+		$shapelms_counts[ $shapelms_key ] = 0;
+		foreach ( explode( ',', $shapelms_status ) as $shapelms_one ) {
+			$shapelms_counts[ $shapelms_key ] += isset( $shapelms_by_status[ $shapelms_one ] ) ? (int) $shapelms_by_status[ $shapelms_one ] : 0;
+		}
 	}
 
 	$shapelms_args = array_merge(

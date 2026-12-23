@@ -2,7 +2,7 @@
  * Lesson / quiz editor (modal body).
  */
 import { useEffect, useRef, useState } from '@wordpress/element';
-import { Button, TextControl, TextareaControl, SelectControl, ToggleControl } from '@wordpress/components';
+import { Button, TextControl, TextareaControl, ToggleControl } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
 import { get, patch, errorMessage } from '../../shared/api';
@@ -11,6 +11,7 @@ import { success, error as notifyError } from '../../admin/notices';
 import ClassicEditor from './ClassicEditor';
 import { openMedia } from './MediaPicker';
 import QuestionsEditor from './QuestionsEditor';
+import Select from '../../shared/Select';
 
 export default function ItemEditor( { item, onSaved, onClose } ) {
 	const [ data, setData ] = useState( null );
@@ -58,7 +59,7 @@ export default function ItemEditor( { item, onSaved, onClose } ) {
 
 					{ isLesson && (
 						<>
-							<SelectControl
+							<Select
 								label={ __( 'Video', 'shapelms' ) }
 								value={ meta.video_source || 'none' }
 								options={ [
@@ -134,7 +135,7 @@ export default function ItemEditor( { item, onSaved, onClose } ) {
 				</div>
 
 				<aside className="shapelms-item-editor__side">
-					<SelectControl label={ __( 'Status', 'shapelms' ) } value={ data.status } options={ [ { value: 'publish', label: __( 'Published', 'shapelms' ) }, { value: 'draft', label: __( 'Draft (hidden)', 'shapelms' ) } ] } onChange={ ( status ) => change( { status } ) } __nextHasNoMarginBottom />
+					<Select label={ __( 'Status', 'shapelms' ) } value={ data.status } options={ [ { value: 'publish', label: __( 'Published', 'shapelms' ) }, { value: 'draft', label: __( 'Draft (hidden)', 'shapelms' ) } ] } onChange={ ( status ) => change( { status } ) } __nextHasNoMarginBottom />
 
 					{ isLesson && (
 						<>
@@ -148,7 +149,7 @@ export default function ItemEditor( { item, onSaved, onClose } ) {
 							<TextControl type="number" label={ __( 'Time limit (minutes, 0 = none)', 'shapelms' ) } value={ meta.time_limit || 0 } min={ 0 } onChange={ ( v ) => change( { meta: { time_limit: Number( v ) || 0 } } ) } __nextHasNoMarginBottom />
 							<TextControl type="number" label={ __( 'Attempts allowed (0 = unlimited)', 'shapelms' ) } value={ meta.attempts_allowed || 0 } min={ 0 } onChange={ ( v ) => change( { meta: { attempts_allowed: Number( v ) || 0 } } ) } __nextHasNoMarginBottom />
 							<TextControl type="number" label={ __( 'Pass mark (%)', 'shapelms' ) } value={ meta.pass_mark ?? 70 } min={ 0 } max={ 100 } onChange={ ( v ) => change( { meta: { pass_mark: Number( v ) || 0 } } ) } __nextHasNoMarginBottom />
-							<SelectControl
+							<Select
 								label={ __( 'Grade method', 'shapelms' ) }
 								help={ __( 'Which attempts make the quiz grade when it is taken more than once.', 'shapelms' ) }
 								value={ meta.grade_method || 'highest' }
@@ -164,7 +165,7 @@ export default function ItemEditor( { item, onSaved, onClose } ) {
 							<TextControl type="number" label={ __( 'Questions per attempt (0 = all)', 'shapelms' ) } help={ __( 'Each attempt gets this many of the quiz questions, picked at random.', 'shapelms' ) } value={ meta.question_limit || 0 } min={ 0 } onChange={ ( v ) => change( { meta: { question_limit: Math.max( 0, parseInt( v, 10 ) || 0 ) } } ) } __nextHasNoMarginBottom />
 							<TextControl type="number" label={ __( 'Negative marking (% of points)', 'shapelms' ) } help={ __( 'A wrong answer takes away this share of the question\'s points. Skipped questions and partly right answers lose nothing. 0 = off.', 'shapelms' ) } value={ meta.negative_marking || 0 } min={ 0 } max={ 100 } onChange={ ( v ) => change( { meta: { negative_marking: Math.min( 100, Math.max( 0, parseInt( v, 10 ) || 0 ) ) } } ) } __nextHasNoMarginBottom />
 							<TextControl type="number" label={ __( 'Questions per page (0 = all)', 'shapelms' ) } value={ meta.questions_per_page || 0 } min={ 0 } onChange={ ( v ) => change( { meta: { questions_per_page: Number( v ) || 0 } } ) } __nextHasNoMarginBottom />
-							<SelectControl label={ __( 'Feedback', 'shapelms' ) } help={ __( 'After each answer: students check choice and true/false questions one by one, and a checked answer is final. Other types are graded at the end.', 'shapelms' ) } value={ meta.feedback_mode || 'end' } options={ [ { value: 'instant', label: __( 'After each answer', 'shapelms' ) }, { value: 'end', label: __( 'At the end', 'shapelms' ) }, { value: 'none', label: __( 'Score only', 'shapelms' ) } ] } onChange={ ( feedback_mode ) => change( { meta: { feedback_mode } } ) } __nextHasNoMarginBottom />
+							<Select label={ __( 'Feedback', 'shapelms' ) } help={ __( 'After each answer: students check choice and true/false questions one by one, and a checked answer is final. Other types are graded at the end.', 'shapelms' ) } value={ meta.feedback_mode || 'end' } options={ [ { value: 'instant', label: __( 'After each answer', 'shapelms' ) }, { value: 'end', label: __( 'At the end', 'shapelms' ) }, { value: 'none', label: __( 'Score only', 'shapelms' ) } ] } onChange={ ( feedback_mode ) => change( { meta: { feedback_mode } } ) } __nextHasNoMarginBottom />
 							<ToggleControl label={ __( 'Randomize question order', 'shapelms' ) } checked={ !! meta.randomize } onChange={ ( randomize ) => change( { meta: { randomize } } ) } __nextHasNoMarginBottom />
 							<ToggleControl label={ __( 'Show correct answers in results', 'shapelms' ) } checked={ meta.show_answers !== false && meta.show_answers !== '' } onChange={ ( show_answers ) => change( { meta: { show_answers } } ) } __nextHasNoMarginBottom />
 						</>

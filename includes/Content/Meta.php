@@ -56,6 +56,11 @@ class Meta {
 					'default'  => '',
 					'sanitize' => 'esc_url_raw',
 				),
+				'_shapelms_intro_poster'   => array(
+					'type'     => 'integer',
+					'default'  => 0,
+					'sanitize' => 'absint',
+				),
 				'_shapelms_price_type'     => array(
 					'type'     => 'string',
 					'default'  => 'free',
@@ -314,6 +319,7 @@ class Meta {
 				return self::sanitize_settings( $value );
 
 			case '_shapelms_duration':
+			case '_shapelms_intro_poster':
 			case '_shapelms_max_students':
 			case '_shapelms_woo_product_id':
 			case '_shapelms_video_duration':

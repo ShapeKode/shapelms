@@ -2,13 +2,14 @@
  * Settings, rendered from the PHP schema.
  */
 import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
-import { Button, TextControl, TextareaControl, ToggleControl, SelectControl, ColorPicker, TabPanel, Dropdown } from '@wordpress/components';
+import { Button, TextControl, TextareaControl, ToggleControl, ColorPicker, TabPanel, Dropdown } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { get, post, errorMessage } from '../../shared/api';
 import { PageHeader, Card, Loading, ErrorNotice } from '../../shared/components';
 import { takePreloadedData } from '../../shared/hooks';
 import { success, error as notifyError } from '../notices';
 import PaymentMethods from '../components/PaymentMethods';
+import Select from '../../shared/Select';
 
 // Tax rates: one row per country (or state), "All countries" as the fallback.
 function TaxRates( { field, value, onChange } ) {
@@ -32,7 +33,7 @@ function TaxRates( { field, value, onChange } ) {
 					<tbody>
 						{ rows.map( ( row, index ) => (
 							<tr key={ index }>
-								<td><SelectControl label={ __( 'Country', 'shapelms' ) } hideLabelFromVision value={ row.country || '' } options={ countries } onChange={ ( v ) => update( index, 'country', v ) } __nextHasNoMarginBottom /></td>
+								<td><Select label={ __( 'Country', 'shapelms' ) } hideLabelFromVision value={ row.country || '' } options={ countries } onChange={ ( v ) => update( index, 'country', v ) } __nextHasNoMarginBottom /></td>
 								<td><TextControl label={ __( 'State', 'shapelms' ) } hideLabelFromVision value={ row.state || '' } onChange={ ( v ) => update( index, 'state', v ) } placeholder={ __( 'All states', 'shapelms' ) } __nextHasNoMarginBottom /></td>
 								<td><TextControl label={ __( 'Rate (%)', 'shapelms' ) } hideLabelFromVision type="number" min={ 0 } max={ 100 } step="0.01" value={ row.rate ?? '' } onChange={ ( v ) => update( index, 'rate', v ) } __nextHasNoMarginBottom /></td>
 								<td><Button variant="tertiary" isDestructive onClick={ () => onChange( rows.filter( ( r, i ) => i !== index ) ) }>{ __( 'Remove', 'shapelms' ) }</Button></td>
@@ -55,9 +56,9 @@ function Field( { field, value, onChange, pages } ) {
 		case 'number':
 			return <TextControl type="number" { ...common } value={ value } min={ field.min } max={ field.max } onChange={ ( v ) => onChange( Number( v ) ) } />;
 		case 'select':
-			return <SelectControl { ...common } value={ String( value ) } options={ Object.entries( field.options || {} ).map( ( [ k, l ] ) => ( { value: k, label: l } ) ) } onChange={ onChange } />;
+			return <Select { ...common } value={ String( value ) } options={ Object.entries( field.options || {} ).map( ( [ k, l ] ) => ( { value: k, label: l } ) ) } onChange={ onChange } />;
 		case 'page':
-			return <SelectControl { ...common } value={ String( value ) } options={ [ { value: '0', label: __( '— Select a page —', 'shapelms' ) }, ...pages.map( ( p ) => ( { value: String( p.id ), label: p.title } ) ) ] } onChange={ ( v ) => onChange( Number( v ) ) } />;
+			return <Select { ...common } value={ String( value ) } options={ [ { value: '0', label: __( '— Select a page —', 'shapelms' ) }, ...pages.map( ( p ) => ( { value: String( p.id ), label: p.title } ) ) ] } onChange={ ( v ) => onChange( Number( v ) ) } />;
 		case 'textarea':
 			return <TextareaControl { ...common } value={ value || '' } onChange={ onChange } rows={ 5 } />;
 		case 'color':

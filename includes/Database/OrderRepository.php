@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use ShapeLMS\Core\Cache;
+
 /**
  * Data access for orders and order items.
  */
@@ -257,7 +259,41 @@ class OrderRepository extends Repository {
 
 		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET status = %s WHERE id = %d AND status <> %s', $this->table(), (string) $status, (int) $id, (string) $status ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
+		if ( $changed ) {
+			Cache::bump( 'orders' );
+		}
+
 		return 1 === (int) $changed;
+	}
+
+	/**
+	 * Inserts an order (the admin tab counts are counted again).
+	 *
+	 * @param array<string, mixed> $data Column => value.
+	 * @return int Inserted id, 0 on failure.
+	 */
+	public function insert( array $data ) {
+		$id = parent::insert( $data );
+		Cache::bump( 'orders' );
+
+		return $id;
+	}
+
+	/**
+	 * Updates an order (a status change counts the admin tabs again).
+	 *
+	 * @param int                  $id   Row id.
+	 * @param array<string, mixed> $data Column => value.
+	 * @return bool
+	 */
+	public function update( $id, array $data ) {
+		$result = parent::update( $id, $data );
+
+		if ( $result && array_key_exists( 'status', $data ) ) {
+			Cache::bump( 'orders' );
+		}
+
+		return $result;
 	}
 
 	/**
@@ -271,7 +307,10 @@ class OrderRepository extends Repository {
 
 		$wpdb->delete( shapelms_table( 'order_items' ), array( 'order_id' => (int) $id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
-		return parent::delete( $id );
+		$deleted = parent::delete( $id );
+		Cache::bump( 'orders' );
+
+		return $deleted;
 	}
 
 	/**
@@ -399,6 +438,16 @@ class OrderRepository extends Repository {
 	 * @return array<string, int> all, incomplete, pending, completed, cancelled, trash.
 	 */
 	public function counts() {
+		// Large stores: reused until an order is added, changes status, is trashed or deleted.
+		return Cache::remember( 'orders', 'counts', 10 * MINUTE_IN_SECONDS, array( $this, 'count_views' ), 30 );
+	}
+
+	/**
+	 * Counts the orders of each admin tab.
+	 *
+	 * @return array<string, int> all, incomplete, pending, completed, cancelled, trash.
+	 */
+	public function count_views() {
 		global $wpdb;
 
 		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT status, (trashed_at IS NOT NULL) AS trashed, COUNT(*) AS n FROM %i GROUP BY status, trashed', $this->table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table, live counts.
@@ -456,6 +505,8 @@ class OrderRepository extends Repository {
 		if ( ! $ids ) {
 			return 0;
 		}
+
+		Cache::bump( 'orders' );
 
 		if ( $trashed ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.

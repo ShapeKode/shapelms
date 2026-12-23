@@ -31,134 +31,15 @@
 	/* ------------------------------------------------------------------ */
 
 	/*
-	 * Question type registry for add-ons:
+	 * Question type registry, for types without a quiz/questions/{type}.php template:
 	 * window.shapelmsQuestionTypes[ typeId ] = {
 	 *   render( { question, answer, setAnswer, el, __ } ) => Element,   // the input UI
 	 *   format( question, value ) => string,                           // value shown in the review
 	 * }
-	 * setAnswer( value ) stores the answer and saves it to the server.
+	 * setAnswer( value ) stores the answer and saves it to the server. A type with a template
+	 * (all built-in types) is drawn by the server; its renderer here is not used.
 	 */
 	window.shapelmsQuestionTypes = window.shapelmsQuestionTypes || {};
-
-	/*
-	 * Built-in image question types. Text from the server always goes in with textContent.
-	 */
-	function textNode( tag, cls, text ) {
-		var n = document.createElement( tag );
-		if ( cls ) {
-			n.className = cls;
-		}
-		if ( text !== undefined && text !== null ) {
-			n.textContent = String( text );
-		}
-		return n;
-	}
-
-	window.shapelmsQuestionTypes.image_choice = {
-		render: function ( ctx ) {
-			var data = ctx.question.data || {};
-			var multi = !! data.multiple;
-			var wrap = textNode( 'div', 'shapelms-image-choice' );
-
-			( data.options || [] ).forEach( function ( opt, i ) {
-				var label = textNode( 'label', 'shapelms-image-card' );
-				var input = document.createElement( 'input' );
-				var caption = String( opt.text || '' ) || sprintf( /* translators: %d: image number */ __( 'Image %d', 'shapelms' ), i + 1 );
-
-				input.type = multi ? 'checkbox' : 'radio';
-				input.name = 'q_' + ctx.question.id;
-				input.value = opt.id;
-				input.checked = multi ? Array.isArray( ctx.answer ) && ctx.answer.indexOf( opt.id ) !== -1 : ctx.answer === opt.id;
-				input.addEventListener( 'change', function () {
-					ctx.setAnswer( multi ? Array.prototype.map.call( wrap.querySelectorAll( 'input:checked' ), function ( box ) {
-						return box.value;
-					} ) : opt.id );
-				} );
-
-				label.appendChild( input );
-				if ( opt.image ) {
-					var img = document.createElement( 'img' );
-					img.src = opt.image;
-					img.alt = caption;
-					img.loading = 'lazy';
-					label.appendChild( img );
-				}
-				label.appendChild( textNode( 'span', 'shapelms-image-card__caption', caption ) );
-				wrap.appendChild( label );
-			} );
-
-			if ( multi ) {
-				wrap.appendChild( textNode( 'p', 'shapelms-image-choice__hint shapelms-muted', __( 'Select all that apply.', 'shapelms' ) ) );
-			}
-			return wrap;
-		},
-		format: function ( q, value ) {
-			var names = {};
-			( ( q.data && q.data.options ) || [] ).forEach( function ( o, i ) {
-				names[ o.id ] = String( o.text || '' ) || sprintf( /* translators: %d: image number */ __( 'Image %d', 'shapelms' ), i + 1 );
-			} );
-			return ( Array.isArray( value ) ? value : [ value ] ).map( function ( id ) {
-				return names[ id ] || id;
-			} ).join( ', ' );
-		},
-	};
-
-	window.shapelmsQuestionTypes.image_matching = {
-		render: function ( ctx ) {
-			var data = ctx.question.data || {};
-			var current = ctx.answer && typeof ctx.answer === 'object' ? Object.assign( {}, ctx.answer ) : {};
-			var wrap = textNode( 'div', 'shapelms-image-matching' );
-
-			( data.prompts || [] ).forEach( function ( prompt, i ) {
-				var row = textNode( 'div', 'shapelms-image-matching__row' );
-				var id = 'shapelms-match-' + ctx.question.id + '-' + i;
-				var label = textNode( 'label', 'shapelms-image-matching__prompt' );
-				var select = textNode( 'select', 'shapelms-input' );
-				var empty = textNode( 'option', '', __( 'Choose a label…', 'shapelms' ) );
-
-				if ( prompt.image ) {
-					var img = document.createElement( 'img' );
-					img.src = prompt.image;
-					img.alt = String( prompt.text || '' );
-					img.loading = 'lazy';
-					label.appendChild( img );
-				}
-				label.setAttribute( 'for', id );
-				select.id = id;
-				empty.value = '';
-				select.appendChild( empty );
-				( data.choices || [] ).forEach( function ( choice ) {
-					var opt = textNode( 'option', '', choice );
-					opt.value = choice;
-					opt.selected = current[ prompt.id ] === choice;
-					select.appendChild( opt );
-				} );
-				select.addEventListener( 'change', function () {
-					if ( select.value ) {
-						current[ prompt.id ] = select.value;
-					} else {
-						delete current[ prompt.id ];
-					}
-					ctx.setAnswer( Object.keys( current ).length ? Object.assign( {}, current ) : null );
-				} );
-
-				row.appendChild( label );
-				row.appendChild( select );
-				wrap.appendChild( row );
-			} );
-
-			return wrap;
-		},
-		format: function ( q, value ) {
-			var names = {};
-			( ( q.data && q.data.prompts ) || [] ).forEach( function ( p, i ) {
-				names[ p.id ] = String( p.text || '' ) || sprintf( /* translators: %d: image number */ __( 'Image %d', 'shapelms' ), i + 1 );
-			} );
-			return Object.keys( value || {} ).map( function ( id ) {
-				return ( names[ id ] || id ) + ' → ' + value[ id ];
-			} ).join( '; ' );
-		},
-	};
 
 	function config( el ) {
 		var root = el && el.closest ? el.closest( '[data-rest-url]' ) : null;
@@ -287,6 +168,17 @@
 	/* Cart                                                                */
 	/* ------------------------------------------------------------------ */
 
+	// Header cart buttons show the new number of courses after an add or a remove.
+	function setCartCount( count ) {
+		if ( 'number' !== typeof count ) {
+			return;
+		}
+		document.querySelectorAll( '[data-shapelms-cart-count]' ).forEach( function ( badge ) {
+			badge.textContent = String( count );
+			badge.hidden = 'if_has_items' === badge.getAttribute( 'data-show-count' ) && 0 === count;
+		} );
+	}
+
 	function initCart() {
 		document.querySelectorAll( '[data-shapelms-add-to-cart]' ).forEach( function ( link ) {
 			link.addEventListener( 'click', function ( event ) {
@@ -297,7 +189,7 @@
 				event.preventDefault();
 
 				var box = link.closest( '.shapelms-enroll-box' ) || link.parentNode;
-				var msg = box.querySelector( '.shapelms-enroll-box__message' );
+				var msg = box.querySelector( '.shapelms-enroll-box__message, .shapelms-card__message' );
 
 				link.classList.add( 'is-loading' );
 				message( msg, '' );
@@ -307,6 +199,10 @@
 						link.classList.remove( 'is-loading' );
 						link.removeAttribute( 'data-shapelms-add-to-cart' );
 						link.textContent = res.label;
+						if ( res.url ) {
+							link.setAttribute( 'href', res.url );
+						}
+						setCartCount( res.count );
 					} )
 					.catch( function ( err ) {
 						link.classList.remove( 'is-loading' );
@@ -495,31 +391,24 @@
 					startBtn.disabled = true;
 					startBtn.textContent = __( 'No attempts left', 'shapelms' );
 				}
-				renderHistory( data.history || [] );
+				renderHistory( data.history_html || '' );
 			} ).catch( function () {
 				// Guests or non-enrolled: overview is not available.
 			} );
 		}
 
-		function renderHistory( rows ) {
-			if ( ! history || ! rows.length ) {
+		// The attempt list is quiz/history.php, rendered by the server.
+		function renderHistory( html ) {
+			if ( ! history ) {
 				return;
 			}
-			var tbody = history.querySelector( 'tbody' );
-			tbody.innerHTML = '';
-			rows.forEach( function ( row ) {
-				var view = el( 'button', { type: 'button', class: 'shapelms-link', text: __( 'Review', 'shapelms' ), onclick: function () {
-					showResult( row.id );
-				} } );
-				tbody.appendChild( el( 'tr', {}, [
-					el( 'td', { text: '#' + row.attempt_number } ),
-					el( 'td', { text: sprintf( /* translators: %d: percent */ __( '%d%%', 'shapelms' ), row.percentage ) } ),
-					el( 'td', {}, [ el( 'span', { class: 'shapelms-tag ' + ( row.status === 'pending_review' ? '' : ( row.passed ? 'shapelms-tag--success' : 'shapelms-tag--danger' ) ), text: row.status === 'pending_review' ? __( 'Waiting for review', 'shapelms' ) : ( row.passed ? __( 'Passed', 'shapelms' ) : __( 'Failed', 'shapelms' ) ) } ) ] ),
-					el( 'td', { text: row.finished_at ? new Date( row.finished_at.replace( ' ', 'T' ) + 'Z' ).toLocaleDateString() : '' } ),
-					el( 'td', {}, [ view ] )
-				] ) );
+			history.innerHTML = html;
+			history.hidden = ! html.trim();
+			history.querySelectorAll( '[data-shapelms-quiz-review]' ).forEach( function ( button ) {
+				button.addEventListener( 'click', function () {
+					showResult( parseInt( button.getAttribute( 'data-shapelms-quiz-review' ), 10 ) );
+				} );
 			} );
-			history.hidden = false;
 		}
 
 		// Answers stay in this browser until the quiz is submitted; the draft survives a page reload.
@@ -648,6 +537,10 @@
 			for ( var i = 0; i < state.questions.length; i++ ) {
 				if ( state.questions[ i ].id === q.id ) {
 					var current = form.querySelector( '[data-question-id="' + q.id + '"]' );
+					// Fresh data without its card (from an older add-on) keeps the card it had.
+					if ( ! q.html ) {
+						q.html = state.questions[ i ].html;
+					}
 					state.questions[ i ] = q;
 					if ( ! current ) {
 						return null;
@@ -660,105 +553,149 @@
 			return null;
 		}
 
+		/*
+		 * Answer controls from quiz/questions/{type}.php: the wrapper's data-shapelms-answer says
+		 * how the fields marked data-shapelms-answer-field hold the answer.
+		 */
+		function readAnswer( wrap ) {
+			var fields = Array.prototype.slice.call( wrap.querySelectorAll( '[data-shapelms-answer-field]' ) );
+			switch ( wrap.getAttribute( 'data-shapelms-answer' ) ) {
+				case 'single':
+					var picked = fields.filter( function ( f ) {
+						return f.checked;
+					} )[ 0 ];
+					return picked ? picked.value : null;
+				case 'multiple':
+					return fields.filter( function ( f ) {
+						return f.checked;
+					} ).map( function ( f ) {
+						return f.value;
+					} );
+				case 'list':
+					return fields.map( function ( f ) {
+						return f.value;
+					} );
+				case 'map':
+					var map = {};
+					fields.forEach( function ( f ) {
+						if ( f.value ) {
+							map[ f.getAttribute( 'data-key' ) ] = f.value;
+						}
+					} );
+					return Object.keys( map ).length ? map : null;
+				default:
+					return fields.length ? fields[ 0 ].value : null;
+			}
+		}
+
+		function writeAnswer( wrap, value ) {
+			var shape = wrap.getAttribute( 'data-shapelms-answer' );
+			var list = Array.isArray( value ) ? value.map( String ) : [];
+			wrap.querySelectorAll( '[data-shapelms-answer-field]' ).forEach( function ( f, i ) {
+				if ( shape === 'single' ) {
+					f.checked = value !== null && value !== undefined && f.value === String( value );
+				} else if ( shape === 'multiple' ) {
+					f.checked = list.indexOf( f.value ) !== -1;
+				} else if ( shape === 'list' ) {
+					f.value = list[ i ] !== undefined ? list[ i ] : '';
+				} else if ( shape === 'map' ) {
+					var key = f.getAttribute( 'data-key' );
+					f.value = value && typeof value === 'object' && value[ key ] !== undefined ? value[ key ] : '';
+				} else if ( i === 0 ) {
+					f.value = value === null || value === undefined ? '' : value;
+				}
+			} );
+		}
+
+		// The card is quiz/question.php, rendered by the server; this adds the answer and behaviour.
 		function renderQuestion( q, index ) {
-			var fieldset = el( 'fieldset', { class: 'shapelms-question shapelms-question--' + q.type, 'data-question-id': q.id } );
-			fieldset.appendChild( el( 'legend', { class: 'shapelms-question__title' }, [
-				el( 'span', { class: 'shapelms-question__number', text: ( index + 1 ) + '.' } ),
-				' ' + q.title,
-				el( 'span', { class: 'shapelms-question__points', text: ' ' + sprintf( /* translators: %s: points */ __( '(%s pts)', 'shapelms' ), q.points ) } )
-			] ) );
-			if ( q.description ) {
-				fieldset.appendChild( el( 'div', { class: 'shapelms-question__description shapelms-prose', html: q.description } ) );
+			var box = document.createElement( 'div' );
+			box.innerHTML = String( q.html || '' ).trim();
+			var fieldset = box.firstElementChild || el( 'fieldset', { class: 'shapelms-question shapelms-question--' + q.type, 'data-question-id': q.id } );
+			// Add-ons count on the legend being the first child.
+			Array.prototype.slice.call( fieldset.childNodes ).forEach( function ( node ) {
+				if ( node.nodeType === 3 && ! node.textContent.trim() ) {
+					fieldset.removeChild( node );
+				}
+			} );
+
+			var number = fieldset.querySelector( '[data-shapelms-question-number]' );
+			if ( number ) {
+				number.textContent = ( index + 1 ) + '.';
 			}
 
 			var answer = state.answers[ q.id ];
-			var name = 'q_' + q.id;
+			var wrap = fieldset.querySelector( '[data-shapelms-answer]' );
 			var custom = window.shapelmsQuestionTypes[ q.type ];
 
-			if ( custom && typeof custom.render === 'function' ) {
-				fieldset.appendChild( custom.render( {
-					question: q,
-					answer: answer,
-					el: el,
-					__: __,
-					setAnswer: function ( value ) {
-						state.answers[ q.id ] = value;
-						saveAnswer( q );
-					},
-				} ) );
-			} else if ( q.type === 'single_choice' || q.type === 'true_false' || q.type === 'multiple_choice' ) {
-				var multi = q.type === 'multiple_choice';
-				( q.data.options || [] ).forEach( function ( opt ) {
-					var checked = multi ? Array.isArray( answer ) && answer.indexOf( opt.id ) !== -1 : answer === opt.id;
-					var input = el( 'input', { type: multi ? 'checkbox' : 'radio', name: name, value: opt.id } );
-					input.checked = checked;
-					input.addEventListener( 'change', function () {
-						if ( multi ) {
-							state.answers[ q.id ] = Array.prototype.map.call( fieldset.querySelectorAll( 'input:checked' ), function ( i ) {
-								return i.value;
-							} );
-						} else {
-							state.answers[ q.id ] = opt.id;
-						}
-						saveAnswer( q );
-					} );
-					var label = el( 'label', { class: 'shapelms-option' }, [ input, el( 'span', { class: 'shapelms-option__text', text: opt.text } ) ] );
-					if ( opt.image ) {
-						label.appendChild( el( 'img', { src: opt.image, alt: '', class: 'shapelms-option__image' } ) );
-					}
-					fieldset.appendChild( label );
-				} );
-			} else if ( q.type === 'short_answer' ) {
-				var input = el( 'input', { type: 'text', class: 'shapelms-input', name: name, maxlength: q.data.max_length || 200, value: answer || '' } );
-				input.addEventListener( 'change', function () {
-					state.answers[ q.id ] = input.value;
-					saveAnswer( q );
-				} );
-				fieldset.appendChild( input );
-			} else if ( q.type === 'fill_blank' ) {
-				var wrap = el( 'div', { class: 'shapelms-blanks' } );
-				var values = Array.isArray( answer ) ? answer : [];
-				( q.data.parts || [] ).forEach( function ( part, i ) {
-					wrap.appendChild( el( 'span', { html: part } ) );
-					if ( i < q.data.blanks ) {
-						var blank = el( 'input', { type: 'text', class: 'shapelms-input shapelms-input--blank', name: name + '_' + i, value: values[ i ] || '', 'aria-label': sprintf( /* translators: %d: blank number */ __( 'Blank %d', 'shapelms' ), i + 1 ) } );
-						blank.addEventListener( 'change', function () {
-							var list = Array.prototype.map.call( wrap.querySelectorAll( 'input' ), function ( b ) {
-								return b.value;
-							} );
-							state.answers[ q.id ] = list;
+			if ( wrap && wrap.getAttribute( 'data-shapelms-answer' ) === 'js' ) {
+				if ( custom && typeof custom.render === 'function' ) {
+					wrap.appendChild( custom.render( {
+						question: q,
+						answer: answer,
+						el: el,
+						__: __,
+						setAnswer: function ( value ) {
+							state.answers[ q.id ] = value;
 							saveAnswer( q );
-						} );
-						wrap.appendChild( blank );
+						},
+					} ) );
+				}
+			} else if ( wrap ) {
+				if ( answer !== undefined ) {
+					writeAnswer( wrap, answer );
+				}
+				wrap.addEventListener( 'change', function ( e ) {
+					if ( e.target && e.target.hasAttribute( 'data-shapelms-answer-field' ) ) {
+						state.answers[ q.id ] = readAnswer( wrap );
+						saveAnswer( q );
 					}
 				} );
-				fieldset.appendChild( wrap );
+				// Text fields only fire "change" on blur: keep each keystroke too, so a timer
+				// auto-submit or a reload does not lose what is being typed. The server still
+				// gets it on "change" (or with the submit).
+				wrap.addEventListener( 'input', function ( e ) {
+					if ( e.target && e.target.hasAttribute( 'data-shapelms-answer-field' ) ) {
+						state.answers[ q.id ] = readAnswer( wrap );
+						saveDraft();
+					}
+				} );
 			}
 
-			fieldset.appendChild( renderFeedback( q, fieldset ) );
-			if ( q.checkable && ! state.checked[ q.id ] ) {
-				fieldset.appendChild( el( 'button', { type: 'button', class: 'shapelms-btn shapelms-btn--secondary shapelms-question__check', text: __( 'Check answer', 'shapelms' ), onclick: function () {
-					checkAnswer( q );
-				} } ) );
+			var check = fieldset.querySelector( '[data-shapelms-question-check]' );
+			if ( check ) {
+				if ( state.checked[ q.id ] ) {
+					check.parentNode.removeChild( check );
+				} else {
+					check.addEventListener( 'click', function () {
+						checkAnswer( q );
+					} );
+				}
 			}
+
+			renderFeedback( q, fieldset );
 			return fieldset;
 		}
 
 		function renderFeedback( q, fieldset ) {
-			var box = el( 'div', { class: 'shapelms-question__feedback', 'aria-live': 'polite' } );
+			var box = fieldset.querySelector( '[data-shapelms-question-feedback]' );
 			var checked = state.checked[ q.id ];
-			if ( checked ) {
-				// A checked answer is final.
-				fieldset.disabled = true;
-				if ( checked.is_correct !== null ) {
-					box.classList.add( checked.is_correct ? 'is-correct' : 'is-incorrect' );
-					box.appendChild( el( 'strong', { text: checked.is_correct ? __( 'Correct!', 'shapelms' ) : __( 'Not quite.', 'shapelms' ) } ) );
-				}
-				if ( checked.explanation ) {
-					box.appendChild( el( 'div', { html: checked.explanation } ) );
+			if ( ! checked || ! box ) {
+				return;
+			}
+			// A checked answer is final.
+			fieldset.disabled = true;
+			if ( checked.is_correct !== null ) {
+				box.classList.add( checked.is_correct ? 'is-correct' : 'is-incorrect' );
+				var shown = box.querySelector( checked.is_correct ? '[data-shapelms-feedback-correct]' : '[data-shapelms-feedback-incorrect]' );
+				if ( shown ) {
+					shown.hidden = false;
 				}
 			}
-			return box;
+			var explanation = box.querySelector( '[data-shapelms-feedback-explanation]' );
+			if ( explanation && checked.explanation ) {
+				explanation.innerHTML = checked.explanation;
+			}
 		}
 
 		function sendAnswer( q ) {
@@ -767,9 +704,28 @@
 
 		function answerFailed( err ) {
 			message( msg, err.message, 'error' );
-			if ( err.code === 'shapelms_attempt_expired' || err.code === 'shapelms_attempt_closed' ) {
+			if ( err.code === 'shapelms_attempt_time_up' ) {
+				// The server keeps the attempt open a little longer for the answers in this browser.
+				submit( true );
+			} else if ( err.code === 'shapelms_attempt_expired' || err.code === 'shapelms_attempt_closed' ) {
 				showResult( state.attempt.id );
 			}
+		}
+
+		// No answer yet: nothing chosen, or only empty text (fill in the blanks gives one per blank).
+		function isBlank( value ) {
+			if ( value === undefined || value === null ) {
+				return true;
+			}
+			if ( Array.isArray( value ) ) {
+				return value.every( isBlank );
+			}
+			if ( typeof value === 'object' ) {
+				return Object.keys( value ).every( function ( key ) {
+					return isBlank( value[ key ] );
+				} );
+			}
+			return String( value ).trim() === '';
 		}
 
 		function saveAnswer( q ) {
@@ -781,8 +737,7 @@
 		}
 
 		function checkAnswer( q ) {
-			var answer = state.answers[ q.id ];
-			if ( answer === undefined || answer === null || answer === '' || ( Array.isArray( answer ) && ! answer.length ) ) {
+			if ( isBlank( state.answers[ q.id ] ) ) {
 				message( msg, __( 'Choose an answer first.', 'shapelms' ), 'error' );
 				return;
 			}
@@ -793,26 +748,41 @@
 			} ).catch( answerFailed );
 		}
 
-		function submit( auto ) {
+		function submit( auto, retries ) {
+			// The timer, a refused answer and the button can all ask at once: send it once.
+			if ( state.submitting ) {
+				return;
+			}
 			if ( ! auto ) {
 				var unanswered = state.questions.filter( function ( q ) {
-					var a = state.answers[ q.id ];
-					return a === undefined || a === null || a === '' || ( Array.isArray( a ) && ! a.length );
+					return isBlank( state.answers[ q.id ] );
 				} ).length;
 				if ( unanswered > 0 && ! window.confirm( sprintf( /* translators: %d: number of unanswered questions */ _n( 'You have %d unanswered question. Submit anyway?', 'You have %d unanswered questions. Submit anyway?', unanswered, 'shapelms' ), unanswered ) ) ) {
 					return;
 				}
 			}
 			stopTimer();
+			state.submitting = true;
 			submitBtn.disabled = true;
 			api( learn, 'quizzes/attempts/' + state.attempt.id + '/submit', { method: 'POST', body: { answers: state.answers } } )
 				.then( function ( data ) {
+					state.submitting = false;
 					submitBtn.disabled = false;
 					renderResult( data );
 				} )
 				.catch( function ( err ) {
+					state.submitting = false;
 					submitBtn.disabled = false;
 					message( msg, err.message, 'error' );
+					if ( err.code === 'shapelms_attempt_expired' || err.code === 'shapelms_attempt_closed' ) {
+						// Already closed on the server: show what it holds.
+						showResult( state.attempt.id );
+					} else if ( auto && ( retries || 0 ) < 3 && ( ! err.status || err.code === 'shapelms_busy' ) ) {
+						// Time is up and the answers live only in this browser: try again soon.
+						window.setTimeout( function () {
+							submit( true, ( retries || 0 ) + 1 );
+						}, 5000 );
+					}
 				} );
 		}
 
@@ -822,6 +792,7 @@
 			} );
 		}
 
+		// The result is quiz/result.php, rendered by the server; this wires its buttons.
 		function renderResult( data ) {
 			if ( state.attempt ) {
 				clearDraft();
@@ -829,71 +800,41 @@
 			player.hidden = true;
 			intro.hidden = true;
 			result.hidden = false;
-			result.innerHTML = '';
+			result.innerHTML = data.html || '';
 
-			var passed = data.passed;
-			if ( data.status === 'pending_review' ) {
-				result.appendChild( el( 'div', { class: 'shapelms-result is-pending' }, [
-					el( 'div', { class: 'shapelms-result__score', text: '…' } ),
-					el( 'h2', { text: __( 'Submitted. Waiting for review.', 'shapelms' ) } ),
-					el( 'p', { class: 'shapelms-muted', text: __( 'Some answers are graded by your instructor. Your final score appears here once they are reviewed.', 'shapelms' ) } )
-				] ) );
-			} else {
-				result.appendChild( el( 'div', { class: 'shapelms-result ' + ( passed ? 'is-passed' : 'is-failed' ) }, [
-					el( 'div', { class: 'shapelms-result__score', text: sprintf( /* translators: %d: percent */ __( '%d%%', 'shapelms' ), data.percentage ) } ),
-					el( 'h2', { text: passed ? __( 'Congratulations, you passed!', 'shapelms' ) : __( 'You did not pass this time.', 'shapelms' ) } ),
-					el( 'p', { class: 'shapelms-muted', text: sprintf( /* translators: 1: score, 2: maximum score, 3: pass mark percent */ __( 'Score: %1$s of %2$s points. Pass mark: %3$d%%.', 'shapelms' ), data.score, data.max_score, data.settings.pass_mark ) } )
-				] ) );
-			}
-			if ( data.penalty > 0 ) {
-				result.appendChild( el( 'p', { class: 'shapelms-result__note shapelms-muted', text: sprintf( /* translators: %s: points */ __( 'Negative marking: %s points were taken off for wrong answers.', 'shapelms' ), data.penalty ) } ) );
-			}
-			var grade = data.grade;
-			if ( grade && grade.percentage !== null && ( grade.attempts > 1 || grade.method !== 'highest' ) ) {
-				var methods = {
-					highest: __( 'your highest grade', 'shapelms' ),
-					average: __( 'average of your attempts', 'shapelms' ),
-					first: __( 'your first attempt', 'shapelms' ),
-					last: __( 'your last attempt', 'shapelms' ),
-				};
-				result.appendChild( el( 'p', { class: 'shapelms-result__note', text: sprintf( /* translators: 1: grade percent, 2: how the grade is worked out, 3: passed or not passed */ __( 'Quiz grade: %1$s%% (%2$s), %3$s.', 'shapelms' ), grade.percentage, methods[ grade.method ] || grade.method, grade.passed ? __( 'passed', 'shapelms' ) : __( 'not passed', 'shapelms' ) ) } ) );
-			}
-
-			if ( data.questions && data.questions.length ) {
-				var list = el( 'div', { class: 'shapelms-review' } );
-				data.questions.forEach( function ( q, i ) {
-					var item = el( 'div', { class: 'shapelms-review__item is-' + ( q.is_correct === null ? 'pending' : ( q.is_correct ? 'correct' : 'incorrect' ) ) } );
-					item.appendChild( el( 'h3', { text: ( i + 1 ) + '. ' + q.title } ) );
-					item.appendChild( el( 'p', { class: 'shapelms-muted', text: sprintf( /* translators: %s: the student's answer */ __( 'Your answer: %s', 'shapelms' ), formatAnswer( q, q.answer ) ) } ) );
-					if ( q.correct ) {
-						item.appendChild( el( 'p', { text: sprintf( /* translators: %s: the correct answer */ __( 'Correct answer: %s', 'shapelms' ), formatAnswer( q, q.correct ) ) } ) );
+			// Answers of add-on types without server text: the type's format() writes them.
+			result.querySelectorAll( '[data-shapelms-answer-format]' ).forEach( function ( node ) {
+				try {
+					var q = JSON.parse( node.getAttribute( 'data-question' ) || '{}' );
+					var value = JSON.parse( node.getAttribute( 'data-value' ) || 'null' );
+					var custom = window.shapelmsQuestionTypes[ q.type ];
+					if ( custom && typeof custom.format === 'function' ) {
+						node.textContent = String( custom.format( q, value ) );
 					}
-					item.appendChild( el( 'p', { class: 'shapelms-review__points', text: q.is_correct === null ? __( 'Waiting for review', 'shapelms' ) : sprintf( /* translators: 1: points earned, 2: maximum points */ __( '%1$s / %2$s points', 'shapelms' ), q.points, q.max_points ) } ) );
-					if ( q.feedback ) {
-						item.appendChild( el( 'div', { class: 'shapelms-review__feedback' }, [ el( 'strong', { text: __( 'Feedback: ', 'shapelms' ) } ), el( 'span', { text: q.feedback } ) ] ) );
-					}
-					if ( q.explanation ) {
-						item.appendChild( el( 'div', { class: 'shapelms-review__explanation shapelms-prose', html: q.explanation } ) );
-					}
-					list.appendChild( item );
-				} );
-				result.appendChild( list );
-			}
-
-			var actions = el( 'div', { class: 'shapelms-result__actions' } );
-			actions.appendChild( el( 'button', { type: 'button', class: 'shapelms-btn shapelms-btn--secondary', text: __( 'Back to quiz', 'shapelms' ), onclick: function () {
-				result.hidden = true;
-				intro.hidden = false;
-				if ( startBtn ) {
-					startBtn.disabled = false;
+				} catch ( e ) {
+					// Keep the server text.
 				}
-				loadOverview();
-			} } ) );
-			var nextUrl = learn.getAttribute( 'data-next-url' );
-			if ( nextUrl ) {
-				actions.appendChild( el( 'a', { class: 'shapelms-btn shapelms-btn--primary', href: nextUrl, text: __( 'Next lesson', 'shapelms' ) } ) );
+			} );
+
+			var back = result.querySelector( '[data-shapelms-quiz-back]' );
+			if ( back ) {
+				back.addEventListener( 'click', function () {
+					result.hidden = true;
+					intro.hidden = false;
+					if ( startBtn ) {
+						startBtn.disabled = false;
+					}
+					loadOverview();
+				} );
 			}
-			result.appendChild( actions );
+			var next = result.querySelector( '[data-shapelms-quiz-next-link]' );
+			var nextUrl = learn.getAttribute( 'data-next-url' );
+			if ( next && nextUrl ) {
+				next.setAttribute( 'href', nextUrl );
+				next.hidden = false;
+			} else if ( next ) {
+				next.parentNode.removeChild( next );
+			}
 
 			if ( learn !== quiz ) {
 				api( learn, 'courses/' + learn.getAttribute( 'data-course-id' ) + '/progress' ).then( function ( summary ) {
@@ -902,28 +843,6 @@
 			}
 
 			result.scrollIntoView( { behavior: 'smooth', block: 'start' } );
-		}
-
-		function formatAnswer( q, value ) {
-			if ( value === null || value === undefined || value === '' ) {
-				return __( '(no answer)', 'shapelms' );
-			}
-			var custom = window.shapelmsQuestionTypes[ q.type ];
-			if ( custom && typeof custom.format === 'function' ) {
-				return String( custom.format( q, value ) );
-			}
-			var options = ( q.data && q.data.options ) || [];
-			var list = Array.isArray( value ) ? value : [ value ];
-			return list.map( function ( v ) {
-				var opt = options.filter( function ( o ) {
-					return o.id === v;
-				} )[ 0 ];
-				if ( opt ) {
-					// Option text is plain text (it may be literal markup such as "<h1>").
-					return String( opt.text );
-				}
-				return String( v );
-			} ).join( ', ' );
 		}
 
 		if ( startBtn ) {
@@ -1051,6 +970,128 @@
 				input.addEventListener( 'change', paint );
 			} );
 			paint();
+		} );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Learning page announcements panel: [data-shapelms-news-open]        */
+	/* ------------------------------------------------------------------ */
+
+	function newsItem( item, seenAt, userId ) {
+		var isNew = item.time > seenAt && item.author_id !== userId;
+		var meta = item.edited
+			/* translators: 1: author, 2: date */
+			? sprintf( __( '%1$s · %2$s · edited', 'shapelms' ), item.author, item.date )
+			/* translators: 1: author, 2: date */
+			: sprintf( __( '%1$s · %2$s', 'shapelms' ), item.author, item.date );
+
+		return el( 'li', { class: 'shapelms-news__item' + ( isNew ? ' is-new' : '' ) }, [
+			el( 'p', { class: 'shapelms-news__meta' }, [
+				isNew ? el( 'span', { class: 'shapelms-news__new', text: __( 'New', 'shapelms' ) } ) : null,
+				meta,
+			] ),
+			el( 'h3', { class: 'shapelms-news__item-title', text: item.title } ),
+			// Content comes from the server already passed through wp_kses_post.
+			el( 'div', { class: 'shapelms-prose', html: item.content } ),
+		] );
+	}
+
+	function initNews() {
+		var button = document.querySelector( '[data-shapelms-news-open]' );
+		var dialog = document.getElementById( 'shapelms-news' );
+		if ( ! button || ! dialog || typeof dialog.showModal !== 'function' ) {
+			return;
+		}
+		var list = dialog.querySelector( '[data-shapelms-news-list]' );
+		var more = dialog.querySelector( '[data-shapelms-news-more]' );
+		var msg = dialog.querySelector( '[data-shapelms-news-message]' );
+		var courseId = button.getAttribute( 'data-course-id' );
+		var seenAt = parseInt( list.getAttribute( 'data-seen-at' ), 10 ) || 0;
+
+		button.addEventListener( 'click', function () {
+			dialog.showModal();
+			if ( button.getAttribute( 'data-unread' ) !== '1' ) {
+				return;
+			}
+			// Opening the panel reads everything; the "New" marks stay until the page reloads.
+			button.removeAttribute( 'data-unread' );
+			button.setAttribute( 'aria-label', __( 'Announcements', 'shapelms' ) );
+			var count = button.querySelector( '.shapelms-learn__news-count' );
+			if ( count ) {
+				count.remove();
+			}
+			api( button, 'announcements/seen', { method: 'POST', body: { course_id: courseId } } ).catch( function () {} );
+		} );
+
+		dialog.querySelectorAll( '[data-shapelms-news-close]' ).forEach( function ( close ) {
+			close.addEventListener( 'click', function () {
+				dialog.close();
+			} );
+		} );
+		// A click on the backdrop (outside the panel box) closes it too.
+		dialog.addEventListener( 'click', function ( e ) {
+			if ( e.target === dialog ) {
+				dialog.close();
+			}
+		} );
+
+		if ( ! more ) {
+			return;
+		}
+		more.addEventListener( 'click', function () {
+			var page = ( parseInt( list.getAttribute( 'data-page' ), 10 ) || 1 ) + 1;
+			more.disabled = true;
+			message( msg, '' );
+			api( button, 'announcements/feed?course_id=' + encodeURIComponent( courseId ) + '&page=' + page )
+				.then( function ( res ) {
+					var userId = parseInt( button.getAttribute( 'data-user-id' ), 10 ) || 0;
+					( res.items || [] ).forEach( function ( item ) {
+						list.appendChild( newsItem( item, seenAt, userId ) );
+					} );
+					list.setAttribute( 'data-page', String( res.page ) );
+					if ( res.page >= res.pages ) {
+						more.parentNode.remove();
+					}
+				} )
+				.catch( function ( err ) {
+					message( msg, err.message, 'error' );
+				} )
+				.then( function () {
+					more.disabled = false;
+				} );
+		} );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Dashboard: edit an announcement in place                            */
+	/* ------------------------------------------------------------------ */
+
+	function initAnnouncementEdit() {
+		document.addEventListener( 'click', function ( e ) {
+			var toggle = e.target.closest ? e.target.closest( '[data-shapelms-edit-toggle]' ) : null;
+			if ( ! toggle ) {
+				return;
+			}
+			var card = toggle.closest( '.shapelms-announcement' );
+			var form = card && card.querySelector( '.shapelms-announcement__edit' );
+			if ( ! form ) {
+				return;
+			}
+			var editing = form.hidden;
+			form.hidden = ! editing;
+			card.classList.toggle( 'is-editing', editing );
+			card.querySelectorAll( '[data-shapelms-edit-toggle]' ).forEach( function ( btn ) {
+				btn.setAttribute( 'aria-expanded', editing ? 'true' : 'false' );
+			} );
+			if ( editing ) {
+				var first = form.querySelector( 'input[name="title"]' );
+				if ( first ) {
+					first.focus();
+				}
+			} else {
+				form.reset();
+				card.querySelector( '[data-shapelms-edit-open]' ).focus();
+			}
 		} );
 	}
 
@@ -1570,6 +1611,31 @@
 	/* Dashboard profile: photos and display name choices                  */
 	/* ------------------------------------------------------------------ */
 
+	/**
+	 * "Show passwords" switch: flips every password field of its form between hidden and plain text.
+	 */
+	function initPasswordToggle() {
+		document.querySelectorAll( '[data-shapelms-show-passwords]' ).forEach( function ( toggle ) {
+			var form = toggle.closest( 'form' );
+			if ( ! form ) {
+				return;
+			}
+			var fields = form.querySelectorAll( 'input[type="password"]' );
+			toggle.addEventListener( 'change', function () {
+				fields.forEach( function ( field ) {
+					field.type = toggle.checked ? 'text' : 'password';
+				} );
+			} );
+			// Hide them again after a successful change, as the form is cleared.
+			form.addEventListener( 'shapelms:submitted', function () {
+				toggle.checked = false;
+				fields.forEach( function ( field ) {
+					field.type = 'password';
+				} );
+			} );
+		} );
+	}
+
 	function initProfile() {
 		var box = document.querySelector( '[data-shapelms-profile-photos]' );
 
@@ -1711,6 +1777,7 @@
 		initQuiz();
 		initForms();
 		initProfile();
+		initPasswordToggle();
 		initActions();
 		initMenus();
 		initTableSearch();
@@ -1719,6 +1786,8 @@
 		initVideoModal();
 		initTabs();
 		initAttemptFilters();
+		initNews();
+		initAnnouncementEdit();
 		document.dispatchEvent( new CustomEvent( 'shapelms:ready', { detail: { api: api, config: config, el: el, message: message } } ) );
 	}
 

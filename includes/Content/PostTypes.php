@@ -222,7 +222,7 @@ class PostTypes {
 	}
 
 	/**
-	 * Deletes topics, lessons, quizzes and questions when their parent is deleted permanently.
+	 * Deletes topics, lessons, quizzes, questions and announcements when their parent is deleted permanently.
 	 *
 	 * @param int $post_id Post id.
 	 * @return void
@@ -241,7 +241,7 @@ class PostTypes {
 		$children = get_posts(
 			array(
 				'post_parent'   => $post_id,
-				'post_type'     => array_merge( array( self::TOPIC, self::QUESTION ), Curriculum::item_post_types() ),
+				'post_type'     => array_merge( array( self::TOPIC, self::QUESTION, \ShapeLMS\Modules\Announcements\Module::POST_TYPE ), Curriculum::item_post_types() ),
 				'post_status'   => 'any',
 				'numberposts'   => -1,
 				'fields'        => 'ids',

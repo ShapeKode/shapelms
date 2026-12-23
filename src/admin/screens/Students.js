@@ -2,7 +2,7 @@
  * Students: enrollments list, manual enroll, student detail.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { Button, Modal, ComboboxControl, SelectControl } from '@wordpress/components';
+import { Button, Modal, ComboboxControl } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { get, post, del, errorMessage } from '../../shared/api';
 import { usePagedList, useDebounce, takePreloadedData } from '../../shared/hooks';
@@ -11,6 +11,7 @@ import { usePagedList, useDebounce, takePreloadedData } from '../../shared/hooks
 const COURSE_QUERY = { status: 'any', per_page: 100 };
 import { PageHeader, Card, Toolbar, BulkActions, DataTable, Pagination, Badge, ErrorNotice, Avatar, Loading, formatDate } from '../../shared/components';
 import { success, error as notifyError } from '../notices';
+import Select from '../../shared/Select';
 
 const tone = { active: 'info', completed: 'success', cancelled: 'neutral', expired: 'warning' };
 
@@ -56,7 +57,7 @@ function EnrollModal( { onClose, onDone } ) {
 				help={ __( 'Type at least two characters to search by name or email.', 'shapelms' ) }
 				__nextHasNoMarginBottom
 			/>
-			<SelectControl
+			<Select
 				label={ __( 'Course', 'shapelms' ) }
 				value={ courseId }
 				onChange={ setCourseId }

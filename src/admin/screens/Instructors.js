@@ -87,10 +87,12 @@ export default function Instructors() {
 			label: '',
 			className: 'is-actions',
 			render: ( row ) => (
+				// Every row keeps all three slots (an unused one is an invisible twin of the
+				// same width), so Approve, Reject and Block line up in columns down the table.
 				<>
-					{ row.status !== 'approved' && <Button size="compact" variant="primary" onClick={ () => setStatus( row, 'approved' ) }>{ __( 'Approve', 'shapelms' ) }</Button> }
-					{ row.status === 'pending' && <Button size="compact" variant="tertiary" onClick={ () => setStatus( row, 'rejected' ) }>{ __( 'Reject', 'shapelms' ) }</Button> }
-					{ row.status !== 'blocked' && <Button size="compact" variant="tertiary" isDestructive onClick={ () => window.confirm( __( 'Block this instructor? Their courses stay published.', 'shapelms' ) ) && setStatus( row, 'blocked' ) }>{ __( 'Block', 'shapelms' ) }</Button> }
+					<Button size="compact" variant="primary" className={ row.status === 'approved' ? 'is-placeholder' : '' } aria-hidden={ row.status === 'approved' } tabIndex={ row.status === 'approved' ? -1 : undefined } onClick={ () => setStatus( row, 'approved' ) }>{ __( 'Approve', 'shapelms' ) }</Button>
+					<Button size="compact" variant="tertiary" className={ row.status !== 'pending' ? 'is-placeholder' : '' } aria-hidden={ row.status !== 'pending' } tabIndex={ row.status !== 'pending' ? -1 : undefined } onClick={ () => setStatus( row, 'rejected' ) }>{ __( 'Reject', 'shapelms' ) }</Button>
+					<Button size="compact" variant="tertiary" isDestructive className={ row.status === 'blocked' ? 'is-placeholder' : '' } aria-hidden={ row.status === 'blocked' } tabIndex={ row.status === 'blocked' ? -1 : undefined } onClick={ () => window.confirm( __( 'Block this instructor? Their courses stay published.', 'shapelms' ) ) && setStatus( row, 'blocked' ) }>{ __( 'Block', 'shapelms' ) }</Button>
 				</>
 			),
 		},

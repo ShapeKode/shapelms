@@ -5,7 +5,7 @@
  * Plugin URI:  https://shapekode.com/
  * Author:      ShapeKode
  * Author URI:  https://profiles.wordpress.org/shapekode22/
- * Version:     1.0.3
+ * Version:     1.0.4
  * Requires at least: 6.6
  * Requires PHP: 7.4
  * License:     GPLv2 or later
@@ -23,8 +23,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SHAPELMS_VERSION', '1.0.3' );
-define( 'SHAPELMS_DB_VERSION', '4' );
+define( 'SHAPELMS_VERSION', '1.0.4' );
+define( 'SHAPELMS_DB_VERSION', '5' );
 define( 'SHAPELMS_FILE', __FILE__ );
 define( 'SHAPELMS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SHAPELMS_URL', plugin_dir_url( __FILE__ ) );

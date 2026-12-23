@@ -3,12 +3,13 @@
  * add/edit form. New ones can email the enrolled students.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { Button, Modal, SelectControl, TextControl, TextareaControl, CheckboxControl } from '@wordpress/components';
+import { Button, Modal, TextControl, TextareaControl, CheckboxControl } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { get, post, errorMessage } from '../../shared/api';
 import { usePagedList, useDebounce, takePreloadedData } from '../../shared/hooks';
 import { PageHeader, Card, Toolbar, BulkActions, DataTable, Pagination, Avatar, ErrorNotice, formatDate } from '../../shared/components';
 import { success, error as notifyError } from '../notices';
+import Select from '../../shared/Select';
 
 // Course list; must match the preload in Modules/Announcements/Admin.php.
 const COURSE_QUERY = { status: 'any', per_page: 100 };
@@ -44,7 +45,7 @@ function EditModal( { item, courses, defaultCourse, onClose, onSaved } ) {
 		<Modal title={ isNew ? __( 'New announcement', 'shapelms' ) : __( 'Edit announcement', 'shapelms' ) } onRequestClose={ onClose } size="medium" className="shapelms-announce-modal">
 			<ErrorNotice message={ error } />
 			<div className="shapelms-form-stack">
-				<SelectControl
+				<Select
 					label={ __( 'Course', 'shapelms' ) }
 					value={ courseId }
 					onChange={ setCourseId }

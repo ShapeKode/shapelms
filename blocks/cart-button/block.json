@@ -1,0 +1,21 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "shapelms/cart-button",
+	"title": "LMS Cart Button",
+	"category": "shapelms",
+	"icon": "cart",
+	"description": "Cart icon with the number of courses in the student's cart. Shown while the cart is in use (Buy Now off).",
+	"keywords": [ "cart", "basket", "checkout" ],
+	"textdomain": "shapelms",
+	"attributes": {
+		"showCount": { "type": "string", "default": "if_has_items", "enum": [ "if_has_items", "always", "never" ] }
+	},
+	"supports": {
+		"html": false,
+		"color": { "text": true, "background": false },
+		"spacing": { "margin": true, "padding": true }
+	},
+	"editorScript": "shapelms-blocks",
+	"style": "shapelms-cart-button"
+}

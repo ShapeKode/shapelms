@@ -441,6 +441,23 @@
 	opacity: 0.6;
 }
 
+.shapelms-card__action {
+	margin-top: 14px;
+}
+
+.shapelms-card__message {
+	margin: 6px 0 0;
+	font-size: 0.8125rem;
+}
+
+.shapelms-card__message:empty {
+	display: none;
+}
+
+.shapelms-card__message.is-error {
+	color: var(--shapelms-danger, #dc2626);
+}
+
 .shapelms-card__footer {
 	display: flex;
 	align-items: center;
@@ -831,6 +848,8 @@
 .shapelms-pagination .page-numbers {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
+	min-width: 40px;
 	min-height: 40px;
 	padding: 6px 14px;
 	border: 1px solid var(--shapelms-border);
@@ -1621,8 +1640,19 @@
 }
 
 .shapelms-learn__item.is-done .shapelms-learn__check {
-	background: var(--shapelms-success);
-	border-color: var(--shapelms-success);
+	position: relative;
+	background: var(--shapelms-primary);
+	border-color: var(--shapelms-primary);
+}
+
+/* White tick on the filled mark, also on the highlighted current row. */
+.shapelms-learn__item.is-done .shapelms-learn__check::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: #fff;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 4.9 8.6 9.5 3.6' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 4.9 8.6 9.5 3.6' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 
 .shapelms-learn__main {
@@ -4392,9 +4422,229 @@ body.shapelms-auth-body {
 	margin: 0;
 }
 
-.shapelms-announcement > .shapelms-muted {
+.shapelms-announcement > .shapelms-muted,
+.shapelms-announcement__view > .shapelms-muted {
 	margin: 0 0 12px;
 	font-size: 13px;
+}
+
+.shapelms-announcement__actions {
+	display: flex;
+	gap: 14px;
+	flex-shrink: 0;
+}
+
+.shapelms .shapelms-link--danger {
+	color: var(--shapelms-danger);
+}
+
+.shapelms-announcement.is-editing {
+	border-color: rgba(var(--shapelms-primary-rgb), 0.45);
+	box-shadow: 0 0 0 3px rgba(var(--shapelms-primary-rgb), 0.08);
+}
+
+.shapelms-announcement.is-editing .shapelms-announcement__view {
+	display: none;
+}
+
+.shapelms-announcement__edit-title {
+	margin: 0 0 12px;
+	font-weight: 600;
+}
+
+.shapelms-announcement__edit .shapelms-textarea {
+	min-height: 140px;
+}
+
+.shapelms-announcement__edit-note {
+	margin: 0 0 12px;
+	font-size: 13px;
+}
+
+.shapelms-announcement__edit-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* Learning page: announcements button and side panel. */
+.shapelms-learn .shapelms-learn__news {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid var(--shapelms-border);
+	border-radius: var(--shapelms-radius);
+	background: var(--shapelms-bg);
+	color: var(--shapelms-text);
+	cursor: pointer;
+}
+
+.shapelms-learn .shapelms-learn__news:hover,
+.shapelms-learn .shapelms-learn__news:focus,
+.shapelms-learn .shapelms-learn__news:focus-visible {
+	background: var(--shapelms-bg);
+	border-color: var(--shapelms-primary);
+	color: var(--shapelms-primary);
+}
+
+.shapelms-learn__news-count {
+	position: absolute;
+	top: -6px;
+	right: -6px;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 5px;
+	border: 2px solid var(--shapelms-bg);
+	border-radius: 999px;
+	background: var(--shapelms-danger);
+	color: #fff;
+	font-size: 11px;
+	font-weight: 700;
+	line-height: 14px;
+	text-align: center;
+	box-sizing: border-box;
+}
+
+.shapelms-news {
+	position: fixed;
+	inset: 0 0 0 auto;
+	width: min(440px, 100vw);
+	max-width: 100vw;
+	height: 100%;
+	max-height: 100%;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: var(--shapelms-bg);
+	color: var(--shapelms-text);
+	box-shadow: -12px 0 40px -16px rgba(16, 24, 40, 0.35);
+	overflow-y: auto;
+}
+
+.shapelms-news[open] {
+	animation: shapelms-news-in 0.2s ease-out;
+}
+
+.shapelms-news::backdrop {
+	background: rgba(16, 24, 40, 0.4);
+}
+
+@keyframes shapelms-news-in {
+	from {
+		transform: translateX(24px);
+		opacity: 0;
+	}
+}
+
+.shapelms-news__head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 20px 20px 16px;
+	border-bottom: 1px solid var(--shapelms-border);
+	background: var(--shapelms-bg);
+}
+
+.shapelms-news__title {
+	margin: 0;
+	font-size: 18px;
+}
+
+.shapelms-news__sub {
+	margin: 4px 0 0;
+	font-size: 13px;
+	color: var(--shapelms-muted);
+}
+
+/* Themes style every button (and its focus); the panel buttons keep their own look. */
+.shapelms-news .shapelms-news__close,
+.shapelms-news .shapelms-news__close:focus {
+	display: inline-flex;
+	padding: 6px;
+	border: 0;
+	border-radius: var(--shapelms-radius);
+	background: transparent;
+	color: var(--shapelms-muted);
+	cursor: pointer;
+}
+
+.shapelms-news .shapelms-news__close:hover,
+.shapelms-news .shapelms-news__close:focus-visible {
+	background: var(--shapelms-bg-soft);
+	color: var(--shapelms-text);
+}
+
+.shapelms-news .shapelms-news__close:focus-visible {
+	outline: 2px solid var(--shapelms-primary);
+	outline-offset: 1px;
+}
+
+.shapelms-news__list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.shapelms-news__item {
+	padding: 18px 20px;
+	border-bottom: 1px solid var(--shapelms-border);
+	border-left: 3px solid transparent;
+}
+
+.shapelms-news__item.is-new {
+	border-left-color: var(--shapelms-primary);
+	background: rgba(var(--shapelms-primary-rgb), 0.04);
+}
+
+.shapelms-news__meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 6px;
+	font-size: 12px;
+	color: var(--shapelms-muted);
+}
+
+.shapelms-news__new {
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: var(--shapelms-primary);
+	color: #fff;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.shapelms-news__item-title {
+	margin: 0 0 8px;
+	font-size: 16px;
+}
+
+.shapelms-news__item .shapelms-prose > :last-child {
+	margin-bottom: 0;
+}
+
+.shapelms-news__more {
+	padding: 16px 20px 24px;
+	text-align: center;
+}
+
+.shapelms-news__more [data-shapelms-news-message]:empty {
+	display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.shapelms-news[open] {
+		animation: none;
+	}
 }
 
 @media (max-width: 600px) {
@@ -4741,4 +4991,43 @@ form .shapelms-profile-form__title:first-child {
 	.shapelms-iprofile__about {
 		padding: 22px 20px;
 	}
+}
+
+/* Dashboard: change password -------------------------------------------- */
+
+.shapelms-password__form {
+	max-width: 640px;
+}
+
+.shapelms-password__hint {
+	margin: -6px 0 12px;
+	font-size: 13px;
+}
+
+.shapelms-password__show {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 16px;
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.shapelms-password__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 20px;
+}
+
+.shapelms-password__actions a {
+	font-size: 14px;
+}
+
+.shapelms-password [data-shapelms-form-message]:empty {
+	display: none;
+}
+
+.shapelms-password [data-shapelms-form-message] {
+	margin: 14px 0 0;
 }

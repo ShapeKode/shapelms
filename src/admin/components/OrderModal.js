@@ -5,11 +5,12 @@
  * The server decides what is allowed (order.allowed, order.refundable); this only offers those.
  */
 import { useState } from '@wordpress/element';
-import { Button, Modal, Notice, SelectControl, TextControl, TextareaControl } from '@wordpress/components';
+import { Button, Modal, Notice, TextControl, TextareaControl } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import { post, errorMessage } from '../../shared/api';
 import { Badge, formatDate } from '../../shared/components';
 import { success, error as notifyError } from '../notices';
+import Select from '../../shared/Select';
 
 // Moves offered under "Change status" (the main ones have their own buttons).
 const OTHER_STATUSES = {
@@ -102,7 +103,7 @@ export default function OrderModal( { order: initial, labels, onClose, onChange 
 		cancel: (
 			<>
 				<h3>{ sprintf( /* translators: %d: order id */ __( 'Cancel order #%d', 'shapelms' ), order.id ) }</h3>
-				<SelectControl
+				<Select
 					label={ __( 'Reason for cancellation', 'shapelms' ) }
 					value={ reason }
 					onChange={ setReason }
@@ -225,7 +226,7 @@ export default function OrderModal( { order: initial, labels, onClose, onChange 
 					{ order.refundable > 0 && <Button variant="secondary" onClick={ () => open( 'refund' ) }>{ __( 'Refund', 'shapelms' ) }</Button> }
 					{ allowed.includes( 'cancelled' ) && <Button variant="tertiary" isDestructive onClick={ () => open( 'cancel' ) }>{ __( 'Cancel order', 'shapelms' ) }</Button> }
 					{ others.length > 0 && (
-						<SelectControl
+						<Select
 							className="shapelms-order-actions__more"
 							aria-label={ __( 'Change status', 'shapelms' ) }
 							value={ nextStatus }

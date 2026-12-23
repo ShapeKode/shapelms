@@ -73,6 +73,7 @@ class Frontend {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_filter( 'body_class', array( $this, 'body_class' ) );
 		add_action( 'pre_get_posts', array( $this, 'archive_query' ) );
+		add_filter( 'archive_template_hierarchy', array( $this, 'archive_hierarchy' ) );
 		add_action( 'pre_get_posts', array( $this, 'block_item_listings' ) );
 		add_action( 'loop_start', array( $this, 'prime_course_cards' ) );
 		// Themes such as Astra reset posts_per_page on every archive here, after pre_get_posts.
@@ -610,6 +611,23 @@ class Frontend {
 	}
 
 	/**
+	 * Keeps the course archive template when add-ons list more post types on the archive:
+	 * core only adds archive-{post_type} to the hierarchy for a single post type.
+	 *
+	 * @param string[] $templates Template hierarchy for an archive.
+	 * @return string[]
+	 */
+	public function archive_hierarchy( $templates ) {
+		$template = 'archive-' . PostTypes::COURSE . '.php';
+
+		if ( ! is_post_type_archive( PostTypes::COURSE ) || in_array( $template, (array) $templates, true ) ) {
+			return $templates;
+		}
+
+		return array_merge( array( $template ), (array) $templates );
+	}
+
+	/**
 	 * Filters and ordering on the course archive.
 	 *
 	 * @param \WP_Query $query Query.
@@ -621,6 +639,22 @@ class Frontend {
 		}
 
 		$this->archive_per_page( $query );
+
+		if ( $query->is_post_type_archive( PostTypes::COURSE ) ) {
+			/**
+			 * Filters the post types listed on the course archive, so add-ons can show their own
+			 * items (course bundles, for one) between the courses. The course post type always stays first.
+			 *
+			 * @param string[]  $post_types Post types.
+			 * @param \WP_Query $query      Archive query.
+			 */
+			$types = (array) apply_filters( 'shapelms_course_archive_post_types', array( PostTypes::COURSE ), $query );
+			$types = array_values( array_unique( array_merge( array( PostTypes::COURSE ), array_filter( array_map( 'sanitize_key', $types ) ) ) ) );
+
+			if ( count( $types ) > 1 ) {
+				$query->set( 'post_type', $types );
+			}
+		}
 
 		$orderby = self::archive_filter( 'orderby' );
 		$level   = self::archive_filter( 'level' );

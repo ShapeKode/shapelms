@@ -5,7 +5,7 @@
  * @var array $args { course_id }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.3
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -77,5 +77,7 @@ $shapelms_level_map  = array(
 				<strong><?php echo esc_html( $shapelms_course['price_html'] ); ?></strong>
 			</span>
 		</div>
+
+		<?php shapelms_get_template( 'parts/course-card-button.php', array( 'course' => $shapelms_course ) ); ?>
 	</div>
 </article>

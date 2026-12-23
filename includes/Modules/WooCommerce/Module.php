@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use ShapeLMS\Content\PostTypes;
 use ShapeLMS\Core\Capabilities;
 use ShapeLMS\Core\Modules\AbstractModule;
+use ShapeLMS\Core\Pages;
 use ShapeLMS\Frontend\Dashboard;
 use ShapeLMS\Services\CartService;
 use ShapeLMS\Services\CourseService;
@@ -105,6 +106,8 @@ class Module extends AbstractModule {
 		add_filter( 'shapelms_format_price', array( $this, 'format_price' ), 10, 3 );
 		add_action( 'shapelms_enroll_box_actions', array( $this, 'print_notices' ) );
 		add_action( 'template_redirect', array( $this, 'redirect_to_courses' ) );
+		add_action( 'template_redirect', array( $this, 'redirect_lms_pages' ), 5 );
+		add_action( 'admin_init', array( $this, 'repair_woo_pages' ) );
 		add_filter( 'woocommerce_cart_item_permalink', array( $this, 'cart_item_permalink' ), 10, 2 );
 		add_filter( 'woocommerce_order_item_permalink', array( $this, 'order_item_permalink' ), 10, 2 );
 
@@ -482,12 +485,88 @@ class Module extends AbstractModule {
 	/**
 	 * Prints WooCommerce's messages (a failed add to cart) on the course page.
 	 *
+	 * Success messages such as "has been added to your cart" are dropped: the buy box
+	 * already switches its button to "View cart", so the notice only repeats it.
+	 *
 	 * @return void
 	 */
 	public function print_notices() {
-		if ( WC()->session ) {
-			wc_print_notices();
+		if ( ! WC()->session ) {
+			return;
 		}
+
+		$notices = array(
+			'error'  => wc_get_notices( 'error' ),
+			'notice' => wc_get_notices( 'notice' ),
+		);
+
+		wc_clear_notices();
+
+		foreach ( $notices as $type => $items ) {
+			foreach ( $items as $notice ) {
+				wc_print_notice( $notice['notice'], $type, $notice['data'] ?? array() );
+			}
+		}
+	}
+
+	/**
+	 * While WooCommerce sells the courses, the ShapeLMS cart and checkout pages (often
+	 * linked in menus) open WooCommerce's cart and checkout instead. Runs before the
+	 * native checkout's own page rules.
+	 *
+	 * @return void
+	 */
+	public function redirect_lms_pages() {
+		foreach ( array( 'cart', 'checkout' ) as $key ) {
+			if ( ! Pages::is_page( $key ) ) {
+				continue;
+			}
+
+			$woo_page = wc_get_page_id( $key );
+
+			// Same page as WooCommerce's, or WooCommerce has none to send the visitor to.
+			if ( $woo_page <= 0 || is_page( $woo_page ) || 'publish' !== get_post_status( $woo_page ) ) {
+				return;
+			}
+
+			wp_safe_redirect( 'cart' === $key ? wc_get_cart_url() : wc_get_checkout_url() );
+			exit;
+		}
+	}
+
+	/**
+	 * Brings back WooCommerce's cart and checkout pages when they are missing, trashed or
+	 * not published, so "View cart" and checkout do not end on a 404. Uses WooCommerce's
+	 * own page setup, which restores a trashed page before it creates a new one.
+	 *
+	 * @return void
+	 */
+	public function repair_woo_pages() {
+		if ( ! current_user_can( Capabilities::MANAGE ) || wp_doing_ajax() || ! class_exists( '\WC_Install' ) ) {
+			return;
+		}
+
+		$missing = array();
+
+		foreach ( array( 'cart', 'checkout' ) as $key ) {
+			$page_id = wc_get_page_id( $key );
+
+			if ( $page_id <= 0 || 'publish' !== get_post_status( $page_id ) ) {
+				$missing[] = $key;
+			}
+		}
+
+		if ( ! $missing ) {
+			return;
+		}
+
+		$only_missing = static function ( $pages ) use ( $missing ) {
+			return array_intersect_key( $pages, array_flip( $missing ) );
+		};
+
+		add_filter( 'woocommerce_create_pages', $only_missing );
+		\WC_Install::create_pages();
+		remove_filter( 'woocommerce_create_pages', $only_missing );
 	}
 
 	/**

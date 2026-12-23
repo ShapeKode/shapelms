@@ -10,6 +10,7 @@ import { usePagedList, useDebounce } from '../../shared/hooks';
 import { PageHeader, Card, Toolbar, BulkActions, DataTable, Pagination, Badge, ErrorNotice, formatDate } from '../../shared/components';
 import { success, error as notifyError } from '../notices';
 import CourseFilters, { ymd } from '../components/CourseFilters';
+import Select from '../../shared/Select';
 
 const itemIcons = { lesson: page, quiz: help, assignment: pencil };
 
@@ -173,7 +174,7 @@ export default function Courses( { config } ) {
 	const statusOptions = ( course ) => Object.keys( statusLabel )
 		// Scheduling needs a date, so it happens in the builder.
 		.filter( ( status ) => status === course.status || ( status !== 'future' && ( status !== 'trash' || course.can_delete ) && ( config.canPublish || ! [ 'publish', 'private' ].includes( status ) ) ) )
-		.map( ( status ) => <option key={ status } value={ status }>{ statusLabel[ status ] }</option> );
+		.map( ( status ) => ( { value: status, label: statusLabel[ status ] } ) );
 
 	const columns = [
 		{
@@ -197,15 +198,15 @@ export default function Courses( { config } ) {
 		},
 		{ key: 'status', label: __( 'Status', 'shapelms' ), render: ( row ) => (
 			<>
-				<select
+				<Select
+					size="compact"
 					className={ `shapelms-status-select is-${ statusTone[ row.status ] || 'neutral' }` }
 					aria-label={ /* translators: %s: course title */ sprintf( __( 'Status of %s', 'shapelms' ), row.title ) }
 					value={ row.status }
 					disabled={ changing === row.id || ( row.status === 'trash' && ! row.can_delete ) }
-					onChange={ ( e ) => changeStatus( row, e.target.value ) }
-				>
-					{ statusOptions( row ) }
-				</select>
+					options={ statusOptions( row ) }
+					onChange={ ( v ) => changeStatus( row, v ) }
+				/>
 				{ row.visibility === 'password' && <> <Badge tone="neutral">{ __( 'Password', 'shapelms' ) }</Badge></> }
 				{ row.status === 'future' && <div className="shapelms-muted">{ formatDate( row.date ) }</div> }
 			</>

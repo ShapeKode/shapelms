@@ -93,6 +93,28 @@ registerBlockType( 'shapelms/curriculum', { edit: courseIdEdit( 'shapelms/curric
 registerBlockType( 'shapelms/dashboard', { edit: placeholderEdit( __( 'LMS Dashboard', 'shapelms' ), __( 'The student and instructor dashboard renders here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/checkout', { edit: placeholderEdit( __( 'LMS Checkout', 'shapelms' ), __( 'The checkout renders here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/cart', { edit: placeholderEdit( __( 'LMS Cart', 'shapelms' ), __( 'The cart renders here on the front end.', 'shapelms' ) ), save: () => null } );
+registerBlockType( 'shapelms/cart-button', {
+	edit: ( { attributes, setAttributes } ) => (
+		<div { ...useBlockProps() }>
+			<InspectorControls>
+				<PanelBody title={ __( 'Cart button', 'shapelms' ) }>
+					<SelectControl
+						label={ __( 'Show item count', 'shapelms' ) }
+						value={ attributes.showCount }
+						options={ [
+							{ value: 'if_has_items', label: __( 'When the cart has items', 'shapelms' ) },
+							{ value: 'always', label: __( 'Always', 'shapelms' ) },
+							{ value: 'never', label: __( 'Never', 'shapelms' ) },
+						] }
+						onChange={ ( showCount ) => setAttributes( { showCount } ) }
+					/>
+				</PanelBody>
+			</InspectorControls>
+			<ServerSideRender block="shapelms/cart-button" attributes={ attributes } EmptyResponsePlaceholder={ () => <Placeholder icon="cart" label={ __( 'LMS Cart Button', 'shapelms' ) } instructions={ __( 'Shows on the site while the cart is in use (Settings → Commerce, Buy Now off).', 'shapelms' ) } /> } />
+		</div>
+	),
+	save: () => null,
+} );
 registerBlockType( 'shapelms/instructor-registration', { edit: placeholderEdit( __( 'Instructor Registration', 'shapelms' ), __( 'The instructor application form renders here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/login', { edit: placeholderEdit( __( 'LMS Sign In', 'shapelms' ), __( 'The login, lost password and reset password forms render here on the front end.', 'shapelms' ) ), save: () => null } );
 registerBlockType( 'shapelms/register', { edit: placeholderEdit( __( 'LMS Sign Up', 'shapelms' ), __( 'The student registration form renders here on the front end.', 'shapelms' ) ), save: () => null } );

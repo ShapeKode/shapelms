@@ -34,6 +34,7 @@ class Blocks {
 			'dashboard'               => array( __CLASS__, 'render_dashboard' ),
 			'checkout'                => array( __CLASS__, 'render_checkout' ),
 			'cart'                    => array( __CLASS__, 'render_cart' ),
+			'cart-button'             => array( __CLASS__, 'render_cart_button' ),
 			'instructor-registration' => array( __CLASS__, 'render_instructor_registration' ),
 			'login'                   => array( __CLASS__, 'render_login' ),
 			'register'                => array( __CLASS__, 'render_register' ),
@@ -47,6 +48,9 @@ class Blocks {
 	 * @return void
 	 */
 	public function register() {
+		// Registered before the blocks so block.json can name it; the button sits in site headers, outside LMS pages.
+		wp_register_style( 'shapelms-cart-button', SHAPELMS_URL . 'assets/css/cart-button.css', array(), SHAPELMS_VERSION );
+
 		foreach ( $this->definitions() as $name => $callback ) {
 			$dir = SHAPELMS_DIR . 'blocks/' . $name;
 
@@ -62,6 +66,7 @@ class Blocks {
 		add_shortcode( 'shapelms_dashboard', array( __CLASS__, 'render_dashboard' ) );
 		add_shortcode( 'shapelms_checkout', array( __CLASS__, 'render_checkout' ) );
 		add_shortcode( 'shapelms_cart', array( __CLASS__, 'render_cart' ) );
+		add_shortcode( 'shapelms_cart_button', array( __CLASS__, 'shortcode_cart_button' ) );
 		add_shortcode( 'shapelms_instructor_registration', array( __CLASS__, 'render_instructor_registration' ) );
 		add_shortcode( 'shapelms_login', array( __CLASS__, 'render_login' ) );
 		add_shortcode( 'shapelms_register', array( __CLASS__, 'render_register' ) );
@@ -330,6 +335,62 @@ class Blocks {
 	 */
 	public static function render_cart() {
 		return '<div class="shapelms shapelms-wrap">' . shapelms_get_template( 'cart.php', array(), false ) . '</div>';
+	}
+
+	/**
+	 * Cart icon with the number of courses in the cart (block).
+	 * Prints nothing while students buy with "Buy Now", as there is no cart then.
+	 *
+	 * @param array $attributes Attributes.
+	 * @return string
+	 */
+	public static function render_cart_button( $attributes = array() ) {
+		if ( ! \ShapeLMS\Modules\Checkout\Module::cart_enabled() ) {
+			return '';
+		}
+
+		$show  = isset( $attributes['showCount'] ) && in_array( $attributes['showCount'], array( 'always', 'never' ), true ) ? $attributes['showCount'] : 'if_has_items';
+		$count = \ShapeLMS\Modules\Checkout\Module::cart_count();
+		$title = __( 'View your cart', 'shapelms' );
+		$class = 'shapelms-cart-button';
+		$attrs = 'class="' . esc_attr( $class ) . '"';
+
+		// Block wrapper attributes carry the colour and spacing picked in the editor.
+		if ( isset( \WP_Block_Supports::$block_to_render['blockName'] ) && 'shapelms/cart-button' === \WP_Block_Supports::$block_to_render['blockName'] ) {
+			$attrs = get_block_wrapper_attributes( array( 'class' => $class ) );
+		}
+
+		wp_enqueue_style( 'shapelms-cart-button' );
+
+		$badge = '';
+		if ( 'never' !== $show ) {
+			$badge = sprintf(
+				'<span class="shapelms-cart-button__count" data-shapelms-cart-count data-show-count="%1$s"%2$s>%3$s</span>',
+				esc_attr( $show ),
+				( 'if_has_items' === $show && 0 === $count ) ? ' hidden' : '',
+				esc_html( number_format_i18n( $count ) )
+			);
+		}
+
+		return sprintf(
+			'<a %1$s href="%2$s" title="%3$s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2l1.7-7.3H6"/></svg><span class="shapelms-screen-reader-text">%3$s</span>%4$s</a>',
+			$attrs,
+			esc_url( \ShapeLMS\Core\Pages::get_url( 'cart' ) ),
+			esc_attr( $title ),
+			$badge
+		);
+	}
+
+	/**
+	 * [shapelms_cart_button show_count="if_has_items|always|never"].
+	 *
+	 * @param array|string $atts Shortcode attributes.
+	 * @return string
+	 */
+	public static function shortcode_cart_button( $atts ) {
+		$atts = shortcode_atts( array( 'show_count' => 'if_has_items' ), $atts, 'shapelms_cart_button' );
+
+		return self::render_cart_button( array( 'showCount' => $atts['show_count'] ) );
 	}
 
 	/**

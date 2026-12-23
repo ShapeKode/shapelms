@@ -220,7 +220,10 @@ class QuizzesController extends RestController {
 			return $this->forbidden();
 		}
 
-		return $this->quiz->overview( $id, get_current_user_id() );
+		$overview                 = $this->quiz->overview( $id, get_current_user_id() );
+		$overview['history_html'] = shapelms_quiz_history_html( $overview['history'] );
+
+		return $overview;
 	}
 
 	/**
@@ -262,7 +265,7 @@ class QuizzesController extends RestController {
 		$answers = $request->get_param( 'answers' );
 		$result  = $this->quiz->submit( get_current_user_id(), (int) $request->get_param( 'id' ), is_array( $answers ) ? $answers : array() );
 
-		return is_wp_error( $result ) ? $this->error( $result ) : $result;
+		return is_wp_error( $result ) ? $this->error( $result ) : self::with_result_html( $result );
 	}
 
 	/**
@@ -274,7 +277,19 @@ class QuizzesController extends RestController {
 	public function result( WP_REST_Request $request ) {
 		$result = $this->quiz->result( get_current_user_id(), (int) $request->get_param( 'id' ) );
 
-		return is_wp_error( $result ) ? $this->error( $result ) : $result;
+		return is_wp_error( $result ) ? $this->error( $result ) : self::with_result_html( $result );
+	}
+
+	/**
+	 * Adds the result screen the quiz player shows (quiz/result.php).
+	 *
+	 * @param array<string, mixed> $result Result data.
+	 * @return array<string, mixed>
+	 */
+	private static function with_result_html( array $result ) {
+		$result['html'] = shapelms_quiz_result_html( $result );
+
+		return $result;
 	}
 
 	/**
@@ -336,7 +351,10 @@ class QuizzesController extends RestController {
 			$item['user_name']  = $row->display_name;
 			$item['user_email'] = $row->user_email;
 			$item['quiz_title'] = $row->quiz_title;
-			$items[]            = $item;
+			// For the review modal header.
+			$item['course_title'] = get_the_title( (int) $row->course_id );
+			$item['duration']     = \ShapeLMS\Frontend\Dashboard::attempt_duration( $row );
+			$items[]              = $item;
 		}
 
 		$response = $this->paginated( $items, $result['total'], (int) $request->get_param( 'per_page' ) );

@@ -100,6 +100,10 @@ function shapelms_uninstall_site() {
 		delete_option( $option );
 	}
 
+	// Cache generations (one option per cache group, see ShapeLMS\Core\Cache).
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- no core API deletes options by prefix.
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'shapelms_cache_gen_' ) . '%' ) );
+
 	// Transients.
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- no core API deletes transients by prefix.
 	$wpdb->query(

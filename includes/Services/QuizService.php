@@ -24,6 +24,18 @@ use ShapeLMS\Quiz\QuestionTypes;
 class QuizService {
 
 	/**
+	 * Seconds after the time limit in which a submit still counts as on time (network delay).
+	 */
+	const LATE_GRACE = 30;
+
+	/**
+	 * Seconds after the time limit that a timed attempt stays open, so the browser's submit with
+	 * its answers can still arrive (a background tab may run the timer up to a minute late).
+	 * After that the attempt is closed without them.
+	 */
+	const CLOSE_GRACE = 120;
+
+	/**
 	 * Attempts.
 	 *
 	 * @var AttemptRepository
@@ -385,7 +397,7 @@ class QuizService {
 		$open = $this->attempts->open_attempt( $user_id, $quiz_id );
 
 		if ( $open ) {
-			if ( $open->expires_at && strtotime( $open->expires_at ) < time() ) {
+			if ( self::past_deadline( $open, self::CLOSE_GRACE ) ) {
 				$this->finish( (int) $open->id, true );
 			} else {
 				return $this->attempt_payload( $open );
@@ -482,7 +494,7 @@ class QuizService {
 	 * @return array<string, mixed>|\WP_Error
 	 */
 	private function answer_locked( $user_id, $attempt_id, $question_id, $raw_answer ) {
-		$attempt = $this->owned_open_attempt( $user_id, $attempt_id );
+		$attempt = $this->owned_open_attempt( $user_id, $attempt_id, self::LATE_GRACE );
 
 		if ( is_wp_error( $attempt ) ) {
 			return $attempt;
@@ -659,7 +671,7 @@ class QuizService {
 			return false;
 		}
 
-		if ( $open->expires_at && strtotime( $open->expires_at ) < time() ) {
+		if ( self::past_deadline( $open, self::CLOSE_GRACE ) ) {
 			$this->finish( (int) $open->id, true );
 			return false;
 		}
@@ -700,7 +712,8 @@ class QuizService {
 	 * @return array<string, mixed>|\WP_Error Result.
 	 */
 	private function submit_locked( $user_id, $attempt_id, array $answers ) {
-		$attempt = $this->owned_open_attempt( $user_id, $attempt_id );
+		// Answers are only sent on submit, so a late submit still brings them (up to CLOSE_GRACE).
+		$attempt = $this->owned_open_attempt( $user_id, $attempt_id, self::CLOSE_GRACE );
 
 		// The other request closed it first: give its result instead of an error.
 		if ( is_wp_error( $attempt ) && 'shapelms_attempt_closed' === $attempt->get_error_code() ) {
@@ -728,9 +741,7 @@ class QuizService {
 			$this->store_answer( $attempt, $question, $raw, (int) $user_id );
 		}
 
-		$expired = $attempt->expires_at && strtotime( $attempt->expires_at ) < ( time() - 30 );
-
-		return $this->finish( (int) $attempt->id, (bool) $expired );
+		return $this->finish( (int) $attempt->id, self::past_deadline( $attempt, self::LATE_GRACE ) );
 	}
 
 	/**
@@ -1038,7 +1049,7 @@ class QuizService {
 
 		// The result holds the correct answers, so its owner only gets it once the attempt is closed.
 		if ( 'in_progress' === $attempt->status && (int) $attempt->user_id === (int) $user_id ) {
-			if ( $attempt->expires_at && strtotime( $attempt->expires_at ) < ( time() - 30 ) ) {
+			if ( self::past_deadline( $attempt, self::CLOSE_GRACE ) ) {
 				return $this->finish( (int) $attempt->id, true );
 			}
 
@@ -1159,7 +1170,12 @@ class QuizService {
 		 * @param Question             $question Question.
 		 * @param object               $attempt  Attempt row.
 		 */
-		return (array) apply_filters( 'shapelms_quiz_question_payload', $item, $question, $attempt );
+		$item = (array) apply_filters( 'shapelms_quiz_question_payload', $item, $question, $attempt );
+
+		// The card the player shows, from quiz/question.php: rendered last, so it matches the data.
+		$item['html'] = shapelms_quiz_question_html( $item );
+
+		return $item;
 	}
 
 	/**
@@ -1213,13 +1229,26 @@ class QuizService {
 	}
 
 	/**
-	 * Finds an in-progress attempt owned by the user.
+	 * Whether a timed attempt's time limit passed more than $grace seconds ago.
+	 *
+	 * @param object $attempt Attempt row.
+	 * @param int    $grace   Seconds.
+	 * @return bool
+	 */
+	private static function past_deadline( $attempt, $grace ) {
+		return ! empty( $attempt->expires_at ) && strtotime( $attempt->expires_at . ' UTC' ) < ( time() - (int) $grace );
+	}
+
+	/**
+	 * Finds an in-progress attempt owned by the user. Past the time limit the request is refused
+	 * after $grace seconds, and the attempt is closed once CLOSE_GRACE has passed too.
 	 *
 	 * @param int $user_id    User id.
 	 * @param int $attempt_id Attempt id.
+	 * @param int $grace      Seconds after the time limit the request is still accepted.
 	 * @return object|\WP_Error
 	 */
-	private function owned_open_attempt( $user_id, $attempt_id ) {
+	private function owned_open_attempt( $user_id, $attempt_id, $grace = self::LATE_GRACE ) {
 		$attempt = $this->attempts->find( $attempt_id );
 
 		if ( ! $attempt || (int) $attempt->user_id !== (int) $user_id ) {
@@ -1237,9 +1266,15 @@ class QuizService {
 			return new \WP_Error( 'shapelms_not_enrolled', __( 'You are not enrolled in this course.', 'shapelms' ), array( 'status' => 403 ) );
 		}
 
-		if ( $attempt->expires_at && strtotime( $attempt->expires_at ) < ( time() - 30 ) ) {
+		if ( self::past_deadline( $attempt, self::CLOSE_GRACE ) ) {
 			$this->finish( (int) $attempt->id, true );
 			return new \WP_Error( 'shapelms_attempt_expired', __( 'Time is up. The attempt has been submitted.', 'shapelms' ) );
+		}
+
+		// Time is up, but the browser's submit with the answers may still be on its way: refuse
+		// this request and keep the attempt open for it.
+		if ( self::past_deadline( $attempt, $grace ) ) {
+			return new \WP_Error( 'shapelms_attempt_time_up', __( 'Time is up. Your answers are being submitted.', 'shapelms' ), array( 'status' => 409 ) );
 		}
 
 		return $attempt;

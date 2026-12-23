@@ -1,11 +1,18 @@
 <?php
 /**
- * Quiz player root. The JS loads the quiz over REST and renders it here.
+ * Quiz player root: the intro and the empty player, result and history boxes.
+ *
+ * The script starts the attempt over REST and puts in the server-rendered templates:
+ * quiz/question.php (with quiz/questions/{type}.php), quiz/result.php and quiz/history.php.
+ * Keep id="shapelms-quiz" and the data-shapelms-quiz-* attributes: the script finds the
+ * parts by them.
+ *
+ * Override: theme/shapelms/parts/quiz-player.php
  *
  * @var array $args { quiz_id, enrolled }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -45,21 +52,8 @@ $shapelms_running  = $shapelms_enrolled && shapelms()->get( \ShapeLMS\Services\Q
 			<button type="button" class="shapelms-btn shapelms-btn--primary" data-shapelms-quiz-start><?php esc_html_e( 'Start quiz', 'shapelms' ); ?></button>
 		<?php endif; ?>
 
-		<div class="shapelms-quiz__history" data-shapelms-quiz-history hidden>
-			<h3><?php esc_html_e( 'Previous attempts', 'shapelms' ); ?></h3>
-			<table class="shapelms-table">
-				<thead>
-					<tr>
-						<th><?php esc_html_e( 'Attempt', 'shapelms' ); ?></th>
-						<th><?php esc_html_e( 'Score', 'shapelms' ); ?></th>
-						<th><?php esc_html_e( 'Result', 'shapelms' ); ?></th>
-						<th><?php esc_html_e( 'Date', 'shapelms' ); ?></th>
-						<th></th>
-					</tr>
-				</thead>
-				<tbody></tbody>
-			</table>
-		</div>
+		<?php // The attempt list comes from quiz/history.php once the player loads the overview. ?>
+		<div class="shapelms-quiz__history" data-shapelms-quiz-history hidden></div>
 	</div>
 
 	<div class="shapelms-quiz__player" data-shapelms-quiz-player hidden>

@@ -57,6 +57,18 @@ class CourseService {
 	}
 
 	/**
+	 * Cover image of the intro video, or empty when none is set (callers fall back to the course image).
+	 *
+	 * @param int $course_id Course id.
+	 * @return string
+	 */
+	public static function intro_poster( $course_id ) {
+		$poster = absint( get_post_meta( $course_id, '_shapelms_intro_poster', true ) );
+
+		return $poster && wp_attachment_is_image( $poster ) ? (string) wp_get_attachment_image_url( $poster, 'large' ) : '';
+	}
+
+	/**
 	 * Price info.
 	 *
 	 * @param int $course_id Course id.
@@ -151,18 +163,22 @@ class CourseService {
 	/**
 	 * Whether the course has reached its enrollment cap.
 	 *
-	 * @param int $course_id Course id.
+	 * @param int  $course_id Course id.
+	 * @param bool $live      Count live (seat checks before an enrollment or sale). False reads the
+	 *                        cached numbers, enough for showing a Course full label.
 	 * @return bool
 	 */
-	public function is_full( $course_id ) {
+	public function is_full( $course_id, $live = true ) {
 		$max = (int) get_post_meta( $course_id, '_shapelms_max_students', true );
 
 		if ( $max <= 0 ) {
 			return false;
 		}
 
-		// Always a fresh count: a seat check must not use counts primed for display.
-		$counts = $this->enrollments->counts_for_courses( array( (int) $course_id ) );
+		// A seat check must count live; a label may use the cached numbers.
+		$counts = $live
+			? $this->enrollments->live_counts_for_courses( array( (int) $course_id ) )
+			: $this->enrollments->counts_for_courses( array( (int) $course_id ) );
 
 		return ( isset( $counts[ (int) $course_id ] ) ? $counts[ (int) $course_id ] : 0 ) >= $max;
 	}
@@ -287,6 +303,7 @@ class CourseService {
 			'outcomes'       => (array) get_post_meta( $post->ID, '_shapelms_outcomes', true ),
 			'audience'       => (array) get_post_meta( $post->ID, '_shapelms_audience', true ),
 			'intro_video'    => (string) get_post_meta( $post->ID, '_shapelms_intro_video', true ),
+			'intro_poster'   => self::intro_poster( $post->ID ),
 			'featured'       => (bool) get_post_meta( $post->ID, '_shapelms_featured', true ),
 			'max_students'   => (int) get_post_meta( $post->ID, '_shapelms_max_students', true ),
 			'pricing'        => $pricing,
@@ -323,9 +340,10 @@ class CourseService {
 
 		// Locked by password: keep what a catalog card needs, drop everything behind the form.
 		if ( post_password_required( $post ) ) {
-			$data['excerpt']     = '';
-			$data['content']     = '';
-			$data['intro_video'] = '';
+			$data['excerpt']      = '';
+			$data['content']      = '';
+			$data['intro_video']  = '';
+			$data['intro_poster'] = '';
 			foreach ( array( 'requirements', 'outcomes', 'audience' ) as $key ) {
 				$data[ $key ] = array();
 			}

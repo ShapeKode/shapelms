@@ -1,13 +1,15 @@
 /**
- * Coupons: discount codes for Native Checkout, with an add/edit form.
+ * Coupons: discount codes for Native Checkout, with an add/edit form and bulk
+ * activate, deactivate, duplicate and delete.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { Button, Modal, SelectControl, TextControl, CheckboxControl, ToggleControl } from '@wordpress/components';
-import { __, sprintf } from '@wordpress/i18n';
+import { Button, Modal, TextControl, CheckboxControl, ToggleControl } from '@wordpress/components';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { get, post, del, errorMessage } from '../../shared/api';
-import { usePagedList, useDebounce } from '../../shared/hooks';
-import { PageHeader, Card, Toolbar, DataTable, Pagination, Badge, ErrorNotice, formatDate } from '../../shared/components';
+import { usePagedList, useDebounce, takePreloadedData } from '../../shared/hooks';
+import { PageHeader, Card, Toolbar, BulkActions, DataTable, Pagination, Badge, ErrorNotice, formatDate } from '../../shared/components';
 import { success, error as notifyError } from '../notices';
+import Select from '../../shared/Select';
 
 const STATE_LABEL = {
 	active: __( 'Active', 'shapelms' ),
@@ -95,7 +97,7 @@ function EditModal( { item, options, onClose, onSaved } ) {
 				/>
 				<TextControl label={ __( 'Description', 'shapelms' ) } value={ form.description } onChange={ set( 'description' ) } help={ __( 'Only you see this.', 'shapelms' ) } __nextHasNoMarginBottom />
 				<div className="shapelms-form-row">
-					<SelectControl
+					<Select
 						label={ __( 'Discount type', 'shapelms' ) }
 						value={ form.discount_type }
 						onChange={ set( 'discount_type' ) }
@@ -114,7 +116,7 @@ function EditModal( { item, options, onClose, onSaved } ) {
 						__nextHasNoMarginBottom
 					/>
 				</div>
-				<SelectControl
+				<Select
 					label={ __( 'Applies to', 'shapelms' ) }
 					value={ form.applies_to }
 					onChange={ set( 'applies_to' ) }
@@ -150,8 +152,11 @@ export default function Coupons() {
 	const [ search, setSearch ] = useState( '' );
 	const debounced = useDebounce( search );
 	const [ editing, setEditing ] = useState( null );
-	const [ options, setOptions ] = useState( null );
+	// Rendered into the page by the server (Menu::preload); fetched only when missing.
+	const [ options, setOptions ] = useState( () => takePreloadedData( 'coupons/options' ) );
+	const [ selected, setSelected ] = useState( [] );
 	const [ busy, setBusy ] = useState( false );
+	// Query must match the preload in Admin/Menu.php.
 	const listState = usePagedList( 'coupons', { status: '', search: debounced } );
 
 	if ( listState.query.search !== debounced ) {
@@ -159,8 +164,16 @@ export default function Coupons() {
 	}
 
 	useEffect( () => {
+		if ( options ) {
+			return;
+		}
 		get( 'coupons/options' ).then( setOptions ).catch( () => setOptions( { courses: [], categories: [] } ) );
+		// Only on mount.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
+
+	// Only rows on the current page count, so paging or filtering drops stale picks.
+	const selectedIds = selected.filter( ( id ) => listState.items.some( ( row ) => row.id === id ) );
 
 	const remove = ( row ) => {
 		if ( ! window.confirm( sprintf( /* translators: %s: coupon code */ __( 'Delete coupon %s? Orders that used it keep their discount. This cannot be undone.', 'shapelms' ), row.code ) ) ) {
@@ -170,11 +183,66 @@ export default function Coupons() {
 		del( `coupons/${ row.id }` )
 			.then( () => {
 				success( __( 'Coupon deleted.', 'shapelms' ) );
+				setSelected( ( ids ) => ids.filter( ( id ) => id !== row.id ) );
 				listState.reload();
 			} )
 			.catch( ( e ) => notifyError( errorMessage( e ) ) )
 			.finally( () => setBusy( false ) );
 	};
+
+	const bulkMessage = ( action, n ) => {
+		if ( action === 'activate' ) {
+			/* translators: %d: number of coupons */
+			return sprintf( _n( '%d coupon activated.', '%d coupons activated.', n, 'shapelms' ), n );
+		}
+		if ( action === 'deactivate' ) {
+			/* translators: %d: number of coupons */
+			return sprintf( _n( '%d coupon deactivated.', '%d coupons deactivated.', n, 'shapelms' ), n );
+		}
+		if ( action === 'duplicate' ) {
+			/* translators: %d: number of coupons */
+			return sprintf( _n( '%d coupon duplicated. The copy is inactive until you turn it on.', '%d coupons duplicated. The copies are inactive until you turn them on.', n, 'shapelms' ), n );
+		}
+		/* translators: %d: number of coupons */
+		return sprintf( _n( '%d coupon deleted.', '%d coupons deleted.', n, 'shapelms' ), n );
+	};
+
+	const runBulk = ( action, ids ) => {
+		if ( action === 'delete' ) {
+			const codes = listState.items.filter( ( row ) => ids.includes( row.id ) ).map( ( row ) => row.code );
+			const confirmText = sprintf(
+				/* translators: 1: number of coupons, 2: comma-separated coupon codes */
+				_n( 'Delete %1$d coupon (%2$s)? Orders that used it keep their discount. This cannot be undone.', 'Delete %1$d coupons (%2$s)? Orders that used them keep their discount. This cannot be undone.', ids.length, 'shapelms' ),
+				ids.length,
+				codes.join( ', ' )
+			);
+			if ( ! window.confirm( confirmText ) ) {
+				return;
+			}
+		}
+		setBusy( true );
+		post( 'coupons/bulk', { action, ids } )
+			.then( ( res ) => {
+				if ( res.done ) {
+					success( bulkMessage( action, res.done ) );
+				}
+				if ( res.skipped ) {
+					/* translators: %d: number of coupons */
+					notifyError( sprintf( _n( '%d coupon was skipped. It may have been deleted already.', '%d coupons were skipped. They may have been deleted already.', res.skipped, 'shapelms' ), res.skipped ) );
+				}
+				setSelected( [] );
+				listState.reload();
+			} )
+			.catch( ( e ) => notifyError( errorMessage( e ) ) )
+			.finally( () => setBusy( false ) );
+	};
+
+	const bulkOptions = [
+		{ value: 'activate', label: __( 'Activate', 'shapelms' ) },
+		{ value: 'deactivate', label: __( 'Deactivate', 'shapelms' ) },
+		{ value: 'duplicate', label: __( 'Duplicate', 'shapelms' ) },
+		{ value: 'delete', label: __( 'Delete permanently', 'shapelms' ) },
+	];
 
 	const appliesLabel = ( row ) => {
 		if ( row.applies_to === 'courses' ) {
@@ -230,12 +298,16 @@ export default function Coupons() {
 			<ErrorNotice message={ listState.error } />
 			<Card padding={ false }>
 				<Toolbar
+					actions={ <BulkActions options={ bulkOptions } onApply={ ( action ) => runBulk( action, selectedIds ) } count={ selectedIds.length } busy={ busy } /> }
 					search={ search }
 					onSearch={ setSearch }
 					filters={ [ {
 						key: 'status',
 						value: listState.query.status,
-						onChange: ( status ) => listState.setQuery( { status } ),
+						onChange: ( status ) => {
+							setSelected( [] );
+							listState.setQuery( { status } );
+						},
 						options: [
 							{ value: '', label: __( 'All statuses', 'shapelms' ) },
 							{ value: 'active', label: __( 'Active', 'shapelms' ) },
@@ -247,6 +319,7 @@ export default function Coupons() {
 					columns={ columns }
 					rows={ listState.items }
 					loading={ listState.loading }
+					selection={ { selected: selectedIds, onChange: setSelected } }
 					emptyText={ listState.query.search || listState.query.status ? __( 'No coupons match these filters.', 'shapelms' ) : __( 'No coupons yet.', 'shapelms' ) }
 					sort={ {
 						orderby: listState.query.orderby || 'id',

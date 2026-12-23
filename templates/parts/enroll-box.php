@@ -5,7 +5,7 @@
  * @var array $args { course }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.3
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -22,7 +22,7 @@ if ( post_password_required( $shapelms_id ) ) {
 $shapelms_user_id = get_current_user_id();
 $shapelms_enroll  = shapelms()->get( \ShapeLMS\Services\EnrollmentService::class );
 $shapelms_access  = $shapelms_user_id && $shapelms_enroll->can_access( $shapelms_user_id, $shapelms_id );
-$shapelms_full    = shapelms()->get( \ShapeLMS\Services\CourseService::class )->is_full( $shapelms_id );
+$shapelms_full    = shapelms()->get( \ShapeLMS\Services\CourseService::class )->is_full( $shapelms_id, false );
 $shapelms_pricing = $shapelms_course['pricing'];
 $shapelms_resume  = $shapelms_access ? shapelms()->get( \ShapeLMS\Services\ProgressService::class )->resume_item( $shapelms_user_id, $shapelms_id ) : 0;
 $shapelms_summary = $shapelms_access ? shapelms()->get( \ShapeLMS\Services\ProgressService::class )->summary( $shapelms_user_id, $shapelms_id ) : null;
@@ -50,12 +50,14 @@ $shapelms_buy_label = (string) apply_filters( 'shapelms_course_buy_label', __( '
 ?>
 <div class="shapelms-enroll-box" id="shapelms-enroll" <?php \ShapeLMS\Frontend\Frontend::print_data_attributes( array( 'course-id' => (string) $shapelms_id ) ); ?>>
 	<?php
-	$shapelms_intro_html = $shapelms_course['intro_video'] ? \ShapeLMS\Frontend\VideoEmbed::html( $shapelms_course['intro_video'], $shapelms_course['title'], true ) : '';
+	// The video's own cover wins; the course image is the fallback.
+	$shapelms_intro_cover = ! empty( $shapelms_course['intro_poster'] ) ? $shapelms_course['intro_poster'] : $shapelms_course['image'];
+	$shapelms_intro_html  = $shapelms_course['intro_video'] ? \ShapeLMS\Frontend\VideoEmbed::html( $shapelms_course['intro_video'], $shapelms_course['title'], true, (string) $shapelms_intro_cover ) : '';
 	?>
 	<?php if ( $shapelms_intro_html ) : ?>
 		<button type="button" class="shapelms-enroll-box__preview" data-shapelms-video="shapelms-intro-video" data-shapelms-video-title="<?php echo esc_attr( $shapelms_course['title'] ); ?>">
-			<?php if ( $shapelms_course['image'] ) : ?>
-				<img src="<?php echo esc_url( $shapelms_course['image'] ); ?>" alt="">
+			<?php if ( $shapelms_intro_cover ) : ?>
+				<img src="<?php echo esc_url( $shapelms_intro_cover ); ?>" alt="">
 			<?php else : ?>
 				<span class="shapelms-enroll-box__placeholder" aria-hidden="true"></span>
 			<?php endif; ?>

@@ -2,14 +2,14 @@
  * Builder: settings.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { TextControl, ToggleControl, FormTokenField, SelectControl } from '@wordpress/components';
+import { TextControl, ToggleControl, FormTokenField } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
 import { get, list } from '../../shared/api';
 import { useDebounce } from '../../shared/hooks';
-import SchedulePanel from '../components/SchedulePanel';
+import Select from '../../shared/Select';
 
-export default function SettingsTab( { course, update, config, scheduleDraft, setScheduleDraft, applySchedule } ) {
+export default function SettingsTab( { course, update, config, save } ) {
 	const [ userSearch, setUserSearch ] = useState( '' );
 	const [ users, setUsers ] = useState( [] );
 	const [ selected, setSelected ] = useState( [] );
@@ -97,7 +97,7 @@ export default function SettingsTab( { course, update, config, scheduleDraft, se
 
 			{ course.can_change_status !== false && (
 				<div className="shapelms-list-editor">
-					<SelectControl label={ __( 'Visibility', 'shapelms' ) } help={ visibilityHelp[ visibility ] } value={ visibility } options={ visibilityOptions } onChange={ changeVisibility } __nextHasNoMarginBottom />
+					<Select label={ __( 'Visibility', 'shapelms' ) } help={ visibilityHelp[ visibility ] } value={ visibility } options={ visibilityOptions } onChange={ changeVisibility } __nextHasNoMarginBottom />
 					{ visibility === 'password' && (
 						<TextControl
 							label={ __( 'Course password', 'shapelms' ) }
@@ -114,9 +114,13 @@ export default function SettingsTab( { course, update, config, scheduleDraft, se
 
 			<ToggleControl label={ __( 'Public course', 'shapelms' ) } help={ publicHelp } checked={ canBePublic && !! course.meta.public } disabled={ ! canBePublic } onChange={ ( next ) => update( { meta: { public: next } } ) } __nextHasNoMarginBottom />
 
-			{ course.can_change_status !== false && course.can_publish && course.status !== 'private' && (
-				<SchedulePanel course={ course } draft={ scheduleDraft } setDraft={ setScheduleDraft } apply={ applySchedule } />
-			) }
+			{
+				/**
+				 * Panels shown with the publishing settings. Add-ons append elements: return [ ...panels, myPanel ].
+				 * Args: { course, update, save, config }. save( changes ) saves at once and resolves to true on success.
+				 */
+				applyFilters( 'shapelms.builder.publishSettings', [], { course, update, save, config } )
+			}
 
 			<div className="shapelms-list-editor">
 				<span className="shapelms-list-editor__label">{ __( 'Total duration', 'shapelms' ) }</span>
@@ -129,7 +133,7 @@ export default function SettingsTab( { course, update, config, scheduleDraft, se
 
 			<TextControl type="number" label={ __( 'Maximum students (0 = unlimited)', 'shapelms' ) } value={ course.meta.max_students || 0 } min={ 0 } onChange={ ( v ) => update( { meta: { max_students: Number( v ) || 0 } } ) } __nextHasNoMarginBottom />
 
-			<SelectControl
+			<Select
 				label={ __( 'Course progression', 'shapelms' ) }
 				help={ __( 'Step by step locks each lesson and quiz until the previous one is completed.', 'shapelms' ) }
 				value={ course.meta.progression || 'default' }
@@ -197,10 +201,10 @@ export default function SettingsTab( { course, update, config, scheduleDraft, se
 			{
 				/**
 				 * Extra course settings. Add-ons append elements: return [ ...panels, myPanel ].
-				 * Args: { course, update, config }. A key passed to update( { meta: { key } } ) is saved only
+				 * Args: { course, update, save, config }. A key passed to update( { meta: { key } } ) is saved only
 				 * when it is registered for courses through the shapelms_meta_definitions PHP filter.
 				 */
-				applyFilters( 'shapelms.builder.courseSettings', [], { course, update, config } )
+				applyFilters( 'shapelms.builder.courseSettings', [], { course, update, save, config } )
 			}
 		</>
 	);

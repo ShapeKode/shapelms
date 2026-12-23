@@ -2,12 +2,13 @@
  * Tools: setup wizard, import/export, status.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { Button, SelectControl, ToggleControl, TabPanel, FormFileUpload, TextControl } from '@wordpress/components';
+import { Button, ToggleControl, TabPanel, FormFileUpload, TextControl } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { get, post, errorMessage } from '../../shared/api';
 import { PageHeader, Card, Loading, ErrorNotice, Badge } from '../../shared/components';
 import { takePreloadedData } from '../../shared/hooks';
 import { success, error as notifyError } from '../notices';
+import Select from '../../shared/Select';
 
 function Setup( { status, reload, config } ) {
 	const [ step, setStep ] = useState( 0 );
@@ -64,8 +65,8 @@ function Setup( { status, reload, config } ) {
 			title: __( 'Selling', 'shapelms' ),
 			body: (
 				<>
-					<SelectControl label={ __( 'How do you want to sell courses?', 'shapelms' ) } value={ engine } onChange={ setEngine } options={ [ { value: 'native', label: __( 'Native Checkout', 'shapelms' ) }, { value: 'woocommerce', label: status.woocommerce ? __( 'WooCommerce', 'shapelms' ) : __( 'WooCommerce (not installed)', 'shapelms' ) } ] } __nextHasNoMarginBottom />
-					<SelectControl label={ __( 'Currency', 'shapelms' ) } value={ currency } onChange={ setCurrency } options={ Object.entries( currencies ).map( ( [ k, l ] ) => ( { value: k, label: l } ) ) } __nextHasNoMarginBottom />
+					<Select label={ __( 'How do you want to sell courses?', 'shapelms' ) } value={ engine } onChange={ setEngine } options={ [ { value: 'native', label: __( 'Native Checkout', 'shapelms' ) }, { value: 'woocommerce', label: status.woocommerce ? __( 'WooCommerce', 'shapelms' ) : __( 'WooCommerce (not installed)', 'shapelms' ) } ] } __nextHasNoMarginBottom />
+					<Select label={ __( 'Currency', 'shapelms' ) } value={ currency } onChange={ setCurrency } options={ Object.entries( currencies ).map( ( [ k, l ] ) => ( { value: k, label: l } ) ) } __nextHasNoMarginBottom />
 					<p className="shapelms-muted">{ __( 'Add your Stripe or PayPal keys in Settings → Payments when you are ready to accept payments. Free courses work right away.', 'shapelms' ) }</p>
 				</>
 			),

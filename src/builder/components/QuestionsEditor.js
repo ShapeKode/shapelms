@@ -2,12 +2,13 @@
  * Questions editor inside the quiz editor.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { Button, TextControl, TextareaControl, SelectControl, ToggleControl } from '@wordpress/components';
+import { Button, TextControl, TextareaControl, ToggleControl } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
 import { post, patch, del, errorMessage } from '../../shared/api';
 import { success, error as notifyError } from '../../admin/notices';
 import { openMedia } from './MediaPicker';
+import Select from '../../shared/Select';
 
 const newId = () => Math.random().toString( 36 ).slice( 2, 8 );
 
@@ -149,7 +150,7 @@ export function QuestionForm( { question, types, onChange, onSave, onCancel, bus
 	return (
 		<div className="shapelms-questions__editor">
 			<div className="shapelms-builder__row">
-				<SelectControl label={ __( 'Question type', 'shapelms' ) } value={ question.type } options={ Object.entries( types ).map( ( [ value, label ] ) => ( { value, label } ) ) } onChange={ ( type ) => onChange( { type, correct: type === 'true_false' ? [ 'true' ] : [] } ) } __nextHasNoMarginBottom />
+				<Select label={ __( 'Question type', 'shapelms' ) } value={ question.type } options={ Object.entries( types ).map( ( [ value, label ] ) => ( { value, label } ) ) } onChange={ ( type ) => onChange( { type, correct: type === 'true_false' ? [ 'true' ] : [] } ) } __nextHasNoMarginBottom />
 				<TextControl type="number" label={ __( 'Points', 'shapelms' ) } value={ question.points } min={ 0 } step={ 0.5 } onChange={ ( v ) => onChange( { points: Number( v ) || 0 } ) } __nextHasNoMarginBottom />
 			</div>
 
@@ -177,7 +178,7 @@ export function QuestionForm( { question, types, onChange, onSave, onCancel, bus
 			{ question.type === 'image_matching' && <ImageMatchingEditor question={ question } onChange={ onChange } /> }
 
 			{ question.type === 'true_false' && (
-				<SelectControl label={ __( 'Correct answer', 'shapelms' ) } value={ question.correct?.[ 0 ] || 'true' } options={ [ { value: 'true', label: __( 'True', 'shapelms' ) }, { value: 'false', label: __( 'False', 'shapelms' ) } ] } onChange={ ( v ) => onChange( { correct: [ v ] } ) } __nextHasNoMarginBottom />
+				<Select label={ __( 'Correct answer', 'shapelms' ) } value={ question.correct?.[ 0 ] || 'true' } options={ [ { value: 'true', label: __( 'True', 'shapelms' ) }, { value: 'false', label: __( 'False', 'shapelms' ) } ] } onChange={ ( v ) => onChange( { correct: [ v ] } ) } __nextHasNoMarginBottom />
 			) }
 
 			{ question.type === 'short_answer' && (

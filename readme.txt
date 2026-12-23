@@ -4,7 +4,7 @@ Tags: lms, courses, elearning, quiz, education
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,7 +29,7 @@ Many LMS plugins charge for the features you need first. ShapeLMS includes them 
 
 You own your platform, your students and your revenue. There are no SaaS subscriptions and no per-sale platform fees.
 
-👉 [Documentation](https://shapekode.com/product/shapelms/docs/) | [RoadMaps](https://shapekode.com/product/shapelms/roadmap/) | [Get Pro](https://shapekode.com/product/shapelms/) | **[Facebook Community](https://www.facebook.com/groups/shapekode)** 👈
+👉 [Documentation](https://shapekode.com/product/shapelms/docs/) | [RoadMaps](https://shapekode.com/product/shapelms/roadmap/) | [Get Pro](https://shapekode.com/product/shapelms/) | [Try Demo](https://shapekode.com/product/shapelms/demo/try-demo/) | **[Facebook Community](https://www.facebook.com/groups/shapekode)** 👈
 
 = 🎬 Watch the ShapeLMS overview =
 
@@ -54,6 +54,7 @@ https://www.youtube.com/watch?v=2_FSkwn8FAM
 * **Unlimited courses, lessons, quizzes and students**
 * **Gutenberg blocks and Elementor widgets** for course grids, curriculum, enroll button, dashboard and checkout
 * **Content drip** to release lessons on a date or some days after enrollment *(Pro)*
+* **Course scheduling** to publish a course on a set date and time *(Pro)*
 * **Assignments** with file uploads and rubric grading *(Pro)*
 * **Live lessons** with Zoom, Google Meet or any meeting link *(Pro)*
 
@@ -137,6 +138,7 @@ Reward students with a certificate when they complete a course.
 * **Assignments:** file uploads and rubric grading
 * **Content drip:** release lessons on a schedule
 * **Course access duration:** limit how long students keep access
+* **Course scheduling:** pick a date and time for a course to go live
 * **Marketplace:** instructor earnings, commissions, course teams, withdrawals and a front-end course builder
 * **Gradebook and reports:** weighted grades, letter grades and detailed course reports
 
@@ -188,7 +190,7 @@ Yes, with ShapeLMS Pro. Design a certificate with drag and drop, and students ge
 
 = What is the difference between ShapeLMS and ShapeLMS Pro? =
 
-ShapeLMS has everything you need to build, run and sell courses, with no limits. ShapeLMS Pro is a separate plugin that works on top of it and adds certificates, advanced quizzes, a question bank, memberships, bundles, live lessons, assignments, content drip, course access duration, a marketplace and a gradebook.
+ShapeLMS has everything you need to build, run and sell courses, with no limits. ShapeLMS Pro is a separate plugin that works on top of it and adds certificates, advanced quizzes, a question bank, memberships, bundles, live lessons, assignments, content drip, course scheduling, course access duration, a marketplace and a gradebook.
 
 = Can I use my own theme? =
 
@@ -277,23 +279,29 @@ Yes. Every feature has a REST endpoint under `/wp-json/shapelms/v1/`. WP-CLI com
 
 == Changelog ==
 
-= 1.0.4 - 2026-12-22 =
-* Added: Filters on the student Quiz attempts tab (result, course, quiz, date, search, sort) with stats and pagination.
-* Added: Quiz attempts tab for instructors, with a read-only attempt details view.
-* Added: Filters, search, sort and stats on the My learning, Purchases, Wishlist, Students, Q&A and Announcements tabs.
-* Added: "Needs reply" filter in the dashboard Q&A tab.
-* Added: Status tabs with counts (including Scheduled and Trash), status change and restore from trash on the instructor Courses tab.
-* Added: Profile and cover photo upload in the dashboard profile.
-* Added: First name, last name, public display name and phone number in the dashboard profile.
-* Added: Facebook and GitHub profile links; social links show on the course instructor box.
-* Added: Public instructor profile page (cover, bio, stats, courses) on the instructor's author URL, with a setting to turn it off and a Site Editor template.
-* Added: Profile details in the personal data export and eraser.
-* Added: Icons in the dashboard menu, with the shapelms_dashboard_icons and shapelms_dashboard_tab_icon filters (a tab can also set its own icon).
-* Changed: The front-end dashboard no longer adds its own outer padding.
-* Changed: Only site managers can unenroll students, reset progress or delete enrollments, as in Tutor LMS.
+= 1.0.4 - 2026-12-23 =
+* Added: Quiz attempt filters for students and instructors.
+* Added: Filters, search and stats on dashboard list tabs.
+* Added: Status tabs and restore from trash on the instructor Courses tab.
+* Added: Profile photo, cover photo, name and phone in the dashboard profile.
+* Added: Public instructor profile page.
+* Added: Change password in dashboard Settings.
+* Added: Dashboard menu icons.
+* Added: Announcements panel on the learning page.
+* Added: LMS Cart Button block.
+* Added: Courses link in themes' fallback page menus.
+* Added: Course media cards (image and intro video) in the course builder.
+* Added: Overridable quiz templates (question, result, history).
+* Added: Developer hooks for course updates and builder panels.
+* Improved: Faster queries on large sites (caching and new indexes).
+* Improved: Course card buttons match the enroll box.
+* Changed: Course scheduling panel moved to Pro.
+* Changed: Only site managers can unenroll students or reset progress.
+* Fixed: WooCommerce cart and checkout pages are restored when missing.
+* Fixed: ShapeLMS cart and checkout pages open WooCommerce's when it sells courses.
+* Fixed: Extra "added to your cart" notice on the course page.
 * Fixed: Social links in the dashboard profile were not saved.
-* Fixed: Secondary buttons turned blue-on-blue on hover or focus with themes that style button:hover (e.g. Astra).
-* Fixed: Outline and small button styles used by Pro screens had no styling.
+* Fixed: Button hover colors with themes such as Astra.
 
 = 1.0.3 - 2026-12-21 =
 * Added: Overview page comparing Free and Pro.

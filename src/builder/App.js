@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { Button, SnackbarList } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
 import { get, patch, errorMessage } from '../shared/api';
 import { Loading, ErrorNotice } from '../shared/components';
@@ -14,7 +14,6 @@ import BasicsTab from './tabs/BasicsTab';
 import CurriculumTab from './tabs/CurriculumTab';
 import SettingsTab from './tabs/SettingsTab';
 import PricingTab from './tabs/PricingTab';
-import { formatSchedule } from './components/SchedulePanel';
 
 const coreTabs = [
 	{ id: 'basics', label: __( 'Basics', 'shapelms' ), Component: BasicsTab },
@@ -36,8 +35,6 @@ export default function App( { courseId, config } ) {
 	const [ dirty, setDirty ] = useState( false );
 	const [ saving, setSaving ] = useState( false );
 	const [ savedAt, setSavedAt ] = useState( null );
-	// A complete, future date the user picked but has not confirmed yet.
-	const [ scheduleDraft, setScheduleDraft ] = useState( '' );
 	const pending = useRef( {} );
 	const timer = useRef( null );
 
@@ -47,14 +44,14 @@ export default function App( { courseId, config } ) {
 
 	useEffect( () => {
 		const warn = ( e ) => {
-			if ( dirty || scheduleDraft ) {
+			if ( dirty ) {
 				e.preventDefault();
 				e.returnValue = '';
 			}
 		};
 		window.addEventListener( 'beforeunload', warn );
 		return () => window.removeEventListener( 'beforeunload', warn );
-	}, [ dirty, scheduleDraft ] );
+	}, [ dirty ] );
 
 	const flush = useCallback( () => {
 		const payload = pending.current;
@@ -138,17 +135,15 @@ export default function App( { courseId, config } ) {
 		flush().then( ( ok ) => ok && success( status === 'publish' ? __( 'Course published.', 'shapelms' ) : status === 'pending' ? __( 'Course submitted for review.', 'shapelms' ) : __( 'Course saved as draft.', 'shapelms' ) ) );
 	};
 
-	const applySchedule = ( schedule ) => {
+	/**
+	 * Save changes right away, together with anything still queued. Resolves to true when saved.
+	 * For fields that must not wait for the autosave, such as a status change.
+	 */
+	const save = useCallback( ( changes = {} ) => {
 		clearTimeout( timer.current );
-		pending.current = { ...pending.current, schedule };
-		flush().then( ( ok ) => {
-			if ( ! ok ) {
-				return;
-			}
-			setScheduleDraft( '' );
-			success( schedule ? sprintf( /* translators: %s: date and time */ __( 'Course scheduled for %s.', 'shapelms' ), formatSchedule( schedule, 'medium' ) ) : __( 'Schedule cancelled. The course is now a draft.', 'shapelms' ) );
-		} );
-	};
+		pending.current = { ...pending.current, ...changes };
+		return flush();
+	}, [ flush ] );
 
 	// The builder sits inside the classic editor's <form id="post">, whose hidden #title
 	// still holds the title from page load. Keep it in step so anything that submits that
@@ -191,14 +186,12 @@ export default function App( { courseId, config } ) {
 				<span className="shapelms-builder__status">
 					{ saving ? __( 'Saving…', 'shapelms' ) : dirty ? __( 'Unsaved changes', 'shapelms' ) : savedAt ? __( 'Saved', 'shapelms' ) : '' }
 				</span>
-				{ course.status === 'future' && course.schedule && (
-					<span className="shapelms-badge is-info">{ sprintf( /* translators: %s: date and time */ __( 'Scheduled: %s', 'shapelms' ), formatSchedule( course.schedule, 'medium' ) ) }</span>
+				{ course.status === 'future' && (
+					<span className="shapelms-badge is-info">{ __( 'Scheduled', 'shapelms' ) }</span>
 				) }
 				<Button variant="tertiary" href={ course.preview_url || course.url } target="_blank">{ __( 'Preview', 'shapelms' ) }</Button>
 				<Button variant="secondary" onClick={ saveNow } isBusy={ saving } disabled={ ! dirty || saving }>{ __( 'Save', 'shapelms' ) }</Button>
-				{ course.can_change_status === false ? null : scheduleDraft && course.status !== 'private' ? (
-					<Button variant="primary" onClick={ () => applySchedule( scheduleDraft ) } disabled={ saving }>{ course.status === 'future' ? __( 'Update schedule', 'shapelms' ) : __( 'Schedule course', 'shapelms' ) }</Button>
-				) : isPublished ? (
+				{ course.can_change_status === false ? null : isPublished ? (
 					<Button variant="primary" onClick={ () => setStatus( 'draft' ) } disabled={ saving }>{ __( 'Unpublish', 'shapelms' ) }</Button>
 				) : course.can_publish ? (
 					<Button variant="primary" onClick={ () => setStatus( 'publish' ) } disabled={ saving }>{ course.status === 'future' ? __( 'Publish now', 'shapelms' ) : __( 'Publish', 'shapelms' ) }</Button>
@@ -214,7 +207,7 @@ export default function App( { courseId, config } ) {
 					) ) }
 				</nav>
 				<div className="shapelms-builder__panel">
-					<Active course={ course } update={ update } setCourse={ setCourse } config={ config } scheduleDraft={ scheduleDraft } setScheduleDraft={ setScheduleDraft } applySchedule={ applySchedule } />
+					<Active course={ course } update={ update } setCourse={ setCourse } config={ config } save={ save } />
 				</div>
 			</div>
 			<Snackbars />

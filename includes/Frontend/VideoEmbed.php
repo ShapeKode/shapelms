@@ -52,6 +52,88 @@ class VideoEmbed {
 	}
 
 	/**
+	 * Whether the URL points straight at a video file (self-hosted or on a CDN).
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	public static function is_file( $url ) {
+		$path = (string) wp_parse_url( (string) $url, PHP_URL_PATH );
+		$ext  = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
+
+		return '' !== $ext && in_array( $ext, wp_get_video_extensions(), true );
+	}
+
+	/**
+	 * Where a video URL plays: youtube, vimeo, file or oembed (any other provider WordPress knows).
+	 *
+	 * @param string $url URL.
+	 * @return string Empty for an empty URL.
+	 */
+	public static function provider( $url ) {
+		if ( '' === trim( (string) $url ) ) {
+			return '';
+		}
+		if ( self::youtube_id( $url ) ) {
+			return 'youtube';
+		}
+		if ( self::vimeo_id( $url ) ) {
+			return 'vimeo';
+		}
+
+		return self::is_file( $url ) ? 'file' : 'oembed';
+	}
+
+	/**
+	 * Thumbnail image URL the video's host publishes, or empty when there is none.
+	 *
+	 * @param string $url Video URL.
+	 * @return string
+	 */
+	public static function thumbnail_url( $url ) {
+		$youtube = self::youtube_id( $url );
+		if ( $youtube ) {
+			// Not every video has the full-size frame; the high-quality one always exists.
+			$max  = 'https://i.ytimg.com/vi/' . rawurlencode( $youtube ) . '/maxresdefault.jpg';
+			$head = wp_safe_remote_head( $max, array( 'timeout' => 8 ) );
+
+			return 200 === (int) wp_remote_retrieve_response_code( $head ) ? $max : 'https://i.ytimg.com/vi/' . rawurlencode( $youtube ) . '/hqdefault.jpg';
+		}
+
+		if ( self::is_file( $url ) ) {
+			return '';
+		}
+
+		// Registered providers only: discovery would fetch any page the URL points at.
+		$data = _wp_oembed_get_object()->get_data(
+			$url,
+			array(
+				'width'    => 1280,
+				'discover' => false,
+			)
+		);
+
+		return is_object( $data ) && ! empty( $data->thumbnail_url ) ? esc_url_raw( (string) $data->thumbnail_url ) : '';
+	}
+
+	/**
+	 * Player for a video file.
+	 *
+	 * @param string $url      File URL.
+	 * @param string $poster   Cover image URL.
+	 * @param bool   $autoplay Start playing at once.
+	 * @return string
+	 */
+	public static function file_player( $url, $poster = '', $autoplay = false ) {
+		return sprintf(
+			'<video src="%s"%s controls playsinline preload="metadata"%s></video>',
+			esc_url( $url ),
+			$poster ? ' poster="' . esc_url( $poster ) . '"' : '',
+			$autoplay ? ' autoplay' : ''
+		);
+	}
+
+	/**
 	 * Iframe HTML for a YouTube or Vimeo URL, or empty when the URL is not recognised.
 	 *
 	 * @param string $url      URL.
@@ -171,18 +253,23 @@ class VideoEmbed {
 	}
 
 	/**
-	 * Best-effort embed HTML: direct iframe for YouTube/Vimeo, otherwise oEmbed.
+	 * Best-effort embed HTML: direct iframe for YouTube/Vimeo, a player for video files, otherwise oEmbed.
 	 *
 	 * @param string $url      URL.
 	 * @param string $title    Accessible title.
-	 * @param bool   $autoplay Autoplay (YouTube/Vimeo only).
+	 * @param bool   $autoplay Autoplay (YouTube, Vimeo and files).
+	 * @param string $poster   Cover image for video files.
 	 * @return string
 	 */
-	public static function html( $url, $title = '', $autoplay = false ) {
+	public static function html( $url, $title = '', $autoplay = false, $poster = '' ) {
 		$iframe = self::iframe( $url, $title, $autoplay );
 
 		if ( $iframe ) {
 			return $iframe;
+		}
+
+		if ( self::is_file( $url ) ) {
+			return self::file_player( $url, $poster, $autoplay );
 		}
 
 		// Cache the provider lookup so the server does not call the provider on every page view.

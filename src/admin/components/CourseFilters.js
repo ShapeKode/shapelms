@@ -2,10 +2,11 @@
  * Category, date and status filters for the courses list table.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { Button, SelectControl } from '@wordpress/components';
+import { Button } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import { get } from '../../shared/api';
 import { takePreloadedData } from '../../shared/hooks';
+import Select from '../../shared/Select';
 
 /** Y-m-d in the browser's local time. */
 export const ymd = ( date ) => {
@@ -100,7 +101,7 @@ export default function CourseFilters( { query, setQuery, datePreset, setDatePre
 
 	return (
 		<div className="shapelms-filters">
-			<SelectControl
+			<Select
 				className="shapelms-toolbar__filter"
 				aria-label={ __( 'Filter by category', 'shapelms' ) }
 				value={ String( query.category || '' ) }
@@ -109,7 +110,7 @@ export default function CourseFilters( { query, setQuery, datePreset, setDatePre
 				__nextHasNoMarginBottom
 			/>
 
-			<SelectControl
+			<Select
 				className="shapelms-toolbar__filter"
 				aria-label={ __( 'Filter by date', 'shapelms' ) }
 				value={ datePreset }
@@ -126,7 +127,7 @@ export default function CourseFilters( { query, setQuery, datePreset, setDatePre
 					</optgroup>
 				) }
 				<option value="custom">{ __( 'Custom range…', 'shapelms' ) }</option>
-			</SelectControl>
+			</Select>
 
 			{ datePreset === 'custom' && (
 				<div className="shapelms-date-range">
@@ -148,7 +149,7 @@ export default function CourseFilters( { query, setQuery, datePreset, setDatePre
 				</div>
 			) }
 
-			<SelectControl
+			<Select
 				className="shapelms-toolbar__filter"
 				aria-label={ __( 'Filter by status', 'shapelms' ) }
 				value={ query.status }

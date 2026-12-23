@@ -2,12 +2,13 @@
  * Builder: basics.
  */
 import { useEffect, useState } from '@wordpress/element';
-import { TextareaControl, TextControl, SelectControl, FormTokenField, CheckboxControl } from '@wordpress/components';
+import { TextareaControl, FormTokenField, CheckboxControl } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { get } from '../../shared/api';
 import ClassicEditor from '../components/ClassicEditor';
-import MediaPicker from '../components/MediaPicker';
+import CourseMedia from '../components/CourseMedia';
 import ListEditor from '../components/ListEditor';
+import Select from '../../shared/Select';
 
 export default function BasicsTab( { course, update } ) {
 	const [ taxonomies, setTaxonomies ] = useState( { categories: [], tags: [] } );
@@ -27,10 +28,7 @@ export default function BasicsTab( { course, update } ) {
 				<ClassicEditor value={ course.content || '' } onChange={ ( content ) => update( { content } ) } />
 			</div>
 
-			<div className="shapelms-builder__row">
-				<MediaPicker label={ __( 'Course image', 'shapelms' ) } value={ course.image_id } previewUrl={ course.image } onChange={ ( id, url ) => update( { image_id: id, image: url } ) } />
-				<TextControl label={ __( 'Intro video URL', 'shapelms' ) } help={ __( 'YouTube or Vimeo link shown in the enroll box.', 'shapelms' ) } value={ course.meta.intro_video || '' } onChange={ ( intro_video ) => update( { meta: { intro_video } } ) } __nextHasNoMarginBottom />
-			</div>
+			<CourseMedia course={ course } update={ update } />
 
 			<div className="shapelms-builder__row">
 				<div className="shapelms-list-editor">
@@ -52,7 +50,7 @@ export default function BasicsTab( { course, update } ) {
 				<FormTokenField label={ __( 'Tags', 'shapelms' ) } value={ course.tag_names || [] } suggestions={ taxonomies.tags.map( ( t ) => t.name ) } onChange={ ( tags ) => update( { tags } ) } __nextHasNoMarginBottom />
 			</div>
 
-			<SelectControl
+			<Select
 				label={ __( 'Level', 'shapelms' ) }
 				value={ course.meta.level || 'all' }
 				options={ [
@@ -65,9 +63,9 @@ export default function BasicsTab( { course, update } ) {
 				__nextHasNoMarginBottom
 			/>
 
-			<ListEditor label={ __( "What students will learn", 'shapelms' ) } value={ course.meta.outcomes || [] } onChange={ ( outcomes ) => update( { meta: { outcomes } } ) } placeholder={ __( 'e.g. Build a responsive layout with CSS Grid', 'shapelms' ) } />
-			<ListEditor label={ __( 'Requirements', 'shapelms' ) } value={ course.meta.requirements || [] } onChange={ ( requirements ) => update( { meta: { requirements } } ) } placeholder={ __( 'e.g. Basic HTML knowledge', 'shapelms' ) } />
-			<ListEditor label={ __( 'Who this course is for', 'shapelms' ) } value={ course.meta.audience || [] } onChange={ ( audience ) => update( { meta: { audience } } ) } placeholder={ __( 'e.g. Designers moving into front-end', 'shapelms' ) } />
+			<ListEditor label={ __( "What students will learn", 'shapelms' ) } value={ course.meta.outcomes || [] } onChange={ ( outcomes ) => update( { meta: { outcomes } } ) } placeholder={ __( 'e.g. Build a responsive layout with CSS Grid', 'shapelms' ) } help={ __( 'Clear, specific outcomes. Shown as a checklist on the course page.', 'shapelms' ) } marker="check" />
+			<ListEditor label={ __( 'Requirements', 'shapelms' ) } value={ course.meta.requirements || [] } onChange={ ( requirements ) => update( { meta: { requirements } } ) } placeholder={ __( 'e.g. Basic HTML knowledge', 'shapelms' ) } help={ __( 'Tools, skills or knowledge students need before they start.', 'shapelms' ) } marker="requirement" />
+			<ListEditor label={ __( 'Who this course is for', 'shapelms' ) } value={ course.meta.audience || [] } onChange={ ( audience ) => update( { meta: { audience } } ) } placeholder={ __( 'e.g. Designers moving into front-end', 'shapelms' ) } help={ __( 'Describe the students this course is made for.', 'shapelms' ) } marker="person" />
 		</>
 	);
 }

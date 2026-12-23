@@ -29,6 +29,7 @@ class Migrator {
 			2 => Migrations\Migration_0002_Order_Billing::class,
 			3 => Migrations\Migration_0003_Order_Trash_Refunds::class,
 			4 => Migrations\Migration_0004_Coupons_Tax::class,
+			5 => Migrations\Migration_0005_Performance_Indexes::class,
 		);
 
 		/**

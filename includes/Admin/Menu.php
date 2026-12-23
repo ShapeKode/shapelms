@@ -352,6 +352,17 @@ class Menu {
 					'search'  => '',
 				),
 			),
+			// The options feed the add/edit form, so "Add coupon" works on first paint too.
+			'coupons'     => array(
+				array(
+					'coupons',
+					array(
+						'status' => '',
+						'search' => '',
+					),
+				),
+				array( 'coupons/options', array(), false ),
+			),
 		);
 
 		/**

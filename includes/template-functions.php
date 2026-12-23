@@ -25,7 +25,7 @@ add_action( 'shapelms_single_course_hero', 'shapelms_single_course_facts', 20, 2
 add_action( 'shapelms_single_course_hero', 'shapelms_single_course_instructor_chips', 25, 2 );
 
 /*
- * Single course: main column. Reviews, Q&A and announcements follow on shapelms_single_course_after.
+ * Single course: main column. Announcements and reviews follow on shapelms_single_course_after.
  */
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_outcomes', 10, 2 );
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_curriculum', 20, 2 );
@@ -38,6 +38,14 @@ add_action( 'shapelms_single_course_content', 'shapelms_single_course_instructor
  * Single course: sidebar.
  */
 add_action( 'shapelms_single_course_sidebar', 'shapelms_single_course_enroll_box', 10, 2 );
+
+/*
+ * Single course: after the main column. The modules hook these only while they are on:
+ * shapelms_single_course_announcements 10 (Announcements module) and
+ * shapelms_single_course_reviews 20 (reviews setting), so remove or move them the same way:
+ *
+ *     remove_action( 'shapelms_single_course_after', 'shapelms_single_course_reviews', 20 );
+ */
 
 /*
  * Course archive (also course category and tag pages).
@@ -220,6 +228,51 @@ function shapelms_single_course_instructors( $course_id, $course ) {
  */
 function shapelms_single_course_enroll_box( $course_id, $course ) {
 	shapelms_get_template( 'parts/enroll-box.php', array( 'course' => (array) $course ) );
+}
+
+/**
+ * Course announcements for the signed-in student, below the main sections.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_announcements( $course_id, $course ) {
+	if ( ! is_user_logged_in() ) {
+		return;
+	}
+
+	$items = \ShapeLMS\Modules\Announcements\Module::for_user( (int) $course_id, get_current_user_id() );
+
+	if ( ! $items ) {
+		return;
+	}
+
+	shapelms_get_template(
+		'parts/announcements.php',
+		array(
+			'items'     => $items,
+			'course_id' => (int) $course_id,
+			'course'    => (array) $course,
+		)
+	);
+}
+
+/**
+ * Reviews section below the main sections.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_reviews( $course_id, $course ) {
+	shapelms_get_template(
+		'parts/reviews.php',
+		array(
+			'course_id' => (int) $course_id,
+			'course'    => (array) $course,
+		)
+	);
 }
 
 /**
@@ -706,4 +759,199 @@ function shapelms_instructor_profile_about( $context ) {
  */
 function shapelms_instructor_profile_courses( $context ) {
 	shapelms_instructor_profile_section( 'courses', $context );
+}
+
+/*
+ * Quiz player: questions, result and attempt history are server-rendered templates under
+ * templates/quiz/, so a theme can override them like any other template. The player script
+ * only adds behaviour; it finds each part by its data-shapelms-* attribute.
+ */
+
+/**
+ * Template that prints one question type's answer controls: quiz/questions/{type}.php, with
+ * the type id's underscores as hyphens (single_choice → single-choice.php).
+ *
+ * @param string $type Question type id.
+ * @return string Full path, or '' when the type has no template (its JS renderer draws it).
+ */
+function shapelms_quiz_question_template( $type ) {
+	$type     = sanitize_key( (string) $type );
+	$name     = 'quiz/questions/' . str_replace( '_', '-', $type ) . '.php';
+	$located  = shapelms_locate_theme_template( $name );
+	$fallback = SHAPELMS_DIR . 'templates/' . $name;
+
+	if ( ! $located && file_exists( $fallback ) ) {
+		$located = $fallback;
+	}
+
+	/**
+	 * Filters the template that prints a question type's answer controls. An add-on can give its
+	 * own type a template here; return '' to let the type's renderer in
+	 * window.shapelmsQuestionTypes draw the controls instead.
+	 *
+	 * @param string $located Full path, or ''.
+	 * @param string $type    Question type id.
+	 * @param string $name    Template name, e.g. "quiz/questions/single-choice.php".
+	 */
+	return (string) apply_filters( 'shapelms_quiz_question_template', $located, $type, $name );
+}
+
+/**
+ * Prints a question's answer controls from its type template, or an empty mount the type's
+ * JS renderer fills in.
+ *
+ * @param array $question Player data from QuizService::question_payload().
+ * @return void
+ */
+function shapelms_quiz_question_answer( array $question ) {
+	$template = shapelms_quiz_question_template( isset( $question['type'] ) ? $question['type'] : '' );
+
+	if ( '' === $template || ! file_exists( $template ) ) {
+		echo '<div class="shapelms-question__answer" data-shapelms-answer="js"></div>';
+		return;
+	}
+
+	$args = array(
+		'question' => $question,
+		'answer'   => isset( $question['answer'] ) ? $question['answer'] : null,
+		'name'     => 'q_' . ( isset( $question['id'] ) ? (int) $question['id'] : 0 ),
+	);
+
+	/** This action is documented in includes/functions.php */
+	do_action( 'shapelms_before_template_part', 'quiz/questions/' . basename( $template ), $template, $args );
+
+	load_template( $template, false, $args );
+
+	/** This action is documented in includes/functions.php */
+	do_action( 'shapelms_after_template_part', 'quiz/questions/' . basename( $template ), $template, $args );
+}
+
+/**
+ * HTML of one question card (quiz/question.php), as the quiz player shows it.
+ *
+ * @param array $question Player data from QuizService::question_payload().
+ * @return string
+ */
+function shapelms_quiz_question_html( array $question ) {
+	return shapelms_get_template( 'quiz/question.php', array( 'question' => $question ), false );
+}
+
+/**
+ * HTML of an attempt result with its answer review (quiz/result.php).
+ *
+ * @param array $result Result data from QuizService::result().
+ * @return string
+ */
+function shapelms_quiz_result_html( array $result ) {
+	return shapelms_get_template( 'quiz/result.php', array( 'result' => $result ), false );
+}
+
+/**
+ * HTML of the previous attempts table (quiz/history.php).
+ *
+ * @param array $rows Finished attempts from QuizService::overview(), newest first.
+ * @return string
+ */
+function shapelms_quiz_history_html( array $rows ) {
+	return shapelms_get_template( 'quiz/history.php', array( 'rows' => $rows ), false );
+}
+
+/**
+ * Number shown for points and scores: 2 stays "2", 1.5 stays "1.5".
+ *
+ * @param float|int|string $value Number.
+ * @return string
+ */
+function shapelms_quiz_number( $value ) {
+	return (string) ( 0 + (float) $value );
+}
+
+/**
+ * Plain text of an answer for the review, from the question's public data. Returns '' for a
+ * type it does not know, so the template can let that type's JS formatter write it.
+ *
+ * @param array $question Review data of one question (type, data).
+ * @param mixed $value    Answer (the student's or the correct one).
+ * @return string Plain text: escape it on output.
+ */
+function shapelms_quiz_answer_text( array $question, $value ) {
+	if ( null === $value || '' === $value || array() === $value ) {
+		return __( '(no answer)', 'shapelms' );
+	}
+
+	$type  = isset( $question['type'] ) ? (string) $question['type'] : '';
+	$data  = isset( $question['data'] ) ? (array) $question['data'] : array();
+	$text  = '';
+	$known = array( 'single_choice', 'multiple_choice', 'true_false', 'short_answer', 'fill_blank', 'image_choice', 'image_matching' );
+
+	if ( in_array( $type, $known, true ) ) {
+		$names = array();
+		$items = array_merge( isset( $data['options'] ) ? (array) $data['options'] : array(), isset( $data['prompts'] ) ? (array) $data['prompts'] : array() );
+
+		foreach ( array_values( $items ) as $i => $item ) {
+			if ( ! isset( $item['id'] ) ) {
+				continue;
+			}
+			$label = isset( $item['text'] ) ? (string) $item['text'] : '';
+			if ( '' === $label && in_array( $type, array( 'image_choice', 'image_matching' ), true ) ) {
+				/* translators: %d: image number */
+				$label = sprintf( __( 'Image %d', 'shapelms' ), $i + 1 );
+			}
+			$names[ (string) $item['id'] ] = $label;
+		}
+
+		if ( is_array( $value ) && ! wp_is_numeric_array( $value ) ) {
+			$pairs = array();
+			foreach ( $value as $key => $choice ) {
+				$pairs[] = ( isset( $names[ (string) $key ] ) ? $names[ (string) $key ] : (string) $key ) . ' → ' . ( is_scalar( $choice ) ? (string) $choice : '' );
+			}
+			$text = implode( '; ', $pairs );
+		} else {
+			$list = array();
+			foreach ( (array) $value as $item ) {
+				$item   = is_scalar( $item ) ? (string) $item : '';
+				$list[] = isset( $names[ $item ] ) ? $names[ $item ] : $item;
+			}
+			$text = implode( ', ', $list );
+		}
+	}
+
+	/**
+	 * Filters the plain text of an answer in the review. Add-on question types write their own
+	 * here; '' lets the type's format() in window.shapelmsQuestionTypes write it in the browser.
+	 *
+	 * @param string $text     Plain text, or '' for an unknown type.
+	 * @param mixed  $value    Answer.
+	 * @param array  $question Review data of the question.
+	 */
+	return (string) apply_filters( 'shapelms_quiz_answer_text', $text, $value, $question );
+}
+
+/**
+ * Prints an answer for the review: its text, or a placeholder the type's JS formatter fills.
+ *
+ * @param array $question Review data of one question.
+ * @param mixed $value    Answer.
+ * @return void
+ */
+function shapelms_quiz_answer( array $question, $value ) {
+	$text = shapelms_quiz_answer_text( $question, $value );
+
+	if ( '' !== $text ) {
+		echo esc_html( $text );
+		return;
+	}
+
+	$about = array(
+		'id'   => isset( $question['id'] ) ? (int) $question['id'] : 0,
+		'type' => isset( $question['type'] ) ? (string) $question['type'] : '',
+		'data' => isset( $question['data'] ) ? $question['data'] : array(),
+	);
+
+	printf(
+		'<span data-shapelms-answer-format data-question="%1$s" data-value="%2$s">%3$s</span>',
+		esc_attr( (string) wp_json_encode( $about ) ),
+		esc_attr( (string) wp_json_encode( $value ) ),
+		esc_html( is_scalar( $value ) ? (string) $value : '' )
+	);
 }

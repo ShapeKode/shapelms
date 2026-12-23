@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use ShapeLMS\Content\PostTypes;
+use ShapeLMS\Core\Cache;
 use ShapeLMS\Core\Capabilities;
 use ShapeLMS\Core\Events;
 use ShapeLMS\Database\ActivityLogRepository;
@@ -68,6 +69,29 @@ class ReportService {
 	 */
 	public function overview( $from, $to, $course_id, $user_id ) {
 		$is_manager = user_can( $user_id, Capabilities::MANAGE );
+
+		// Large sites: the totals and charts are reused for a few minutes (see Cache::remember()).
+		return Cache::remember(
+			'reports',
+			array( 'overview', $from, $to, (int) $course_id, $is_manager ? 0 : (int) $user_id ),
+			10 * MINUTE_IN_SECONDS,
+			function () use ( $from, $to, $course_id, $user_id, $is_manager ) {
+				return $this->build_overview( $from, $to, $course_id, $user_id, $is_manager );
+			}
+		);
+	}
+
+	/**
+	 * Computes the overview.
+	 *
+	 * @param string $from       Y-m-d.
+	 * @param string $to         Y-m-d.
+	 * @param int    $course_id  Optional course.
+	 * @param int    $user_id    Viewer.
+	 * @param bool   $is_manager Whether the viewer sees every course.
+	 * @return array<string, mixed>
+	 */
+	private function build_overview( $from, $to, $course_id, $user_id, $is_manager ) {
 		$course_ids = $is_manager ? array() : InstructorService::course_ids( $user_id, array( 'publish' ) );
 
 		// No courses means no data: an empty list would otherwise read as every course.
@@ -150,6 +174,25 @@ class ReportService {
 	 */
 	public function courses( $user_id ) {
 		$is_manager = user_can( $user_id, Capabilities::MANAGE );
+
+		return Cache::remember(
+			'reports',
+			array( 'courses', $is_manager ? 0 : (int) $user_id ),
+			10 * MINUTE_IN_SECONDS,
+			function () use ( $user_id, $is_manager ) {
+				return $this->build_courses( $user_id, $is_manager );
+			}
+		);
+	}
+
+	/**
+	 * Computes the per-course numbers.
+	 *
+	 * @param int  $user_id    Viewer.
+	 * @param bool $is_manager Whether the viewer sees every course.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function build_courses( $user_id, $is_manager ) {
 
 		$ids = $is_manager
 			? get_posts(

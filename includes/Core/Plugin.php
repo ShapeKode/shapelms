@@ -136,6 +136,7 @@ final class Plugin {
 		add_action( 'wp_loaded', array( \ShapeLMS\Content\PostTypes::class, 'maybe_flush_rewrites' ) );
 		$this->get( \ShapeLMS\Content\Meta::class )->register();
 		$this->get( \ShapeLMS\Frontend\Frontend::class )->register();
+		$this->get( \ShapeLMS\Frontend\PageMenu::class )->register();
 		$this->get( \ShapeLMS\Content\ProtectedFiles::class )->register();
 		$this->get( \ShapeLMS\Frontend\Auth::class )->register();
 		$this->get( \ShapeLMS\Blocks\Blocks::class )->register();
@@ -165,6 +166,7 @@ final class Plugin {
 			\ShapeLMS\Api\CouponsController::class,
 			\ShapeLMS\Api\ReportsController::class,
 			\ShapeLMS\Api\InstructorsController::class,
+			\ShapeLMS\Api\AccountController::class,
 			\ShapeLMS\Api\ReviewsController::class,
 			\ShapeLMS\Api\QuestionsController::class,
 			\ShapeLMS\Api\ToolsController::class,

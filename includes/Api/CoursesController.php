@@ -188,6 +188,23 @@ class CoursesController extends RestController {
 		);
 
 		$this->route(
+			'/(?P<id>\d+)/video-thumbnail',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'import_video_thumbnail' ),
+				'permission_callback' => array( $this, 'allow_course_editor' ),
+				'args'                => array(
+					'id'  => $this->id_arg(),
+					'url' => array(
+						'type'              => 'string',
+						'required'          => true,
+						'sanitize_callback' => 'esc_url_raw',
+					),
+				),
+			)
+		);
+
+		$this->route(
 			'/(?P<id>\d+)/progress',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
@@ -415,12 +432,22 @@ class CoursesController extends RestController {
 				return $update;
 			}
 		}
-		if ( null !== $request->get_param( 'schedule' ) ) {
-			$update = $this->apply_schedule( (string) $request->get_param( 'schedule' ), $post, $update );
-			if ( is_wp_error( $update ) ) {
-				return $update;
-			}
+
+		/**
+		 * Filters the post fields a course update saves, before they are written.
+		 *
+		 * Return a WP_Error to refuse the whole update; an earlier callback may already have.
+		 *
+		 * @param array<string, mixed>|\WP_Error $update  Fields for wp_update_post().
+		 * @param WP_REST_Request                 $request Request.
+		 * @param \WP_Post                        $post    Course as it is now.
+		 */
+		$update = apply_filters( 'shapelms_course_update_fields', $update, $request, $post );
+		if ( is_wp_error( $update ) ) {
+			return $update;
 		}
+		$update = (array) $update;
+
 		// Core turns "publish" with a future date back into a schedule: publishing now means now.
 		if ( 'publish' === ( $update['post_status'] ?? '' ) && strtotime( $post->post_date_gmt ) > time() ) {
 			$update['post_date']     = current_time( 'mysql' );
@@ -539,39 +566,6 @@ class CoursesController extends RestController {
 	}
 
 	/**
-	 * Adds the post fields a schedule change needs.
-	 *
-	 * @param string               $value  Date in the site time zone (Y-m-d\TH:i), empty to cancel.
-	 * @param \WP_Post             $post   Course.
-	 * @param array<string, mixed> $update Post fields so far.
-	 * @return array<string, mixed>|\WP_Error
-	 */
-	private function apply_schedule( $value, $post, array $update ) {
-		if ( '' === $value ) {
-			if ( 'future' === ( $update['post_status'] ?? $post->post_status ) ) {
-				$update['post_status'] = 'draft';
-			}
-			return $update;
-		}
-
-		if ( ! current_user_can( Capabilities::MANAGE ) && ! shapelms_get_setting( 'instructor', 'can_publish', false ) ) {
-			return new \WP_Error( 'shapelms_forbidden', __( 'You cannot publish courses, so you cannot schedule this one.', 'shapelms' ), array( 'status' => 403 ) );
-		}
-
-		$date = \DateTimeImmutable::createFromFormat( 'Y-m-d\TH:i', $value, wp_timezone() );
-		if ( ! $date || $date->getTimestamp() <= time() ) {
-			return new \WP_Error( 'shapelms_invalid_schedule', __( 'Choose a date and time in the future.', 'shapelms' ), array( 'status' => 400 ) );
-		}
-
-		$update['post_status']   = 'future';
-		$update['post_date']     = $date->format( 'Y-m-d H:i:s' );
-		$update['post_date_gmt'] = $date->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
-		$update['edit_date']     = true;
-
-		return $update;
-	}
-
-	/**
 	 * Trashes a course.
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -589,6 +583,90 @@ class CoursesController extends RestController {
 		}
 
 		return array( 'deleted' => (bool) wp_trash_post( $id ) );
+	}
+
+	/**
+	 * What the media cards show about an image: URL, size and file name.
+	 *
+	 * @param int $attachment_id Attachment id.
+	 * @return array<string, mixed>|null Null when it is not an image.
+	 */
+	private static function media_item( $attachment_id ) {
+		if ( ! $attachment_id || ! wp_attachment_is_image( $attachment_id ) ) {
+			return null;
+		}
+
+		$meta = wp_get_attachment_metadata( $attachment_id );
+
+		return array(
+			'id'       => $attachment_id,
+			'url'      => (string) wp_get_attachment_image_url( $attachment_id, 'large' ),
+			'width'    => (int) ( $meta['width'] ?? 0 ),
+			'height'   => (int) ( $meta['height'] ?? 0 ),
+			'filename' => wp_basename( (string) get_attached_file( $attachment_id ) ),
+		);
+	}
+
+	/**
+	 * Saves the thumbnail a video host publishes for the URL to the media library.
+	 * The builder then offers it as the course image or the video cover.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function import_video_thumbnail( WP_REST_Request $request ) {
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post || PostTypes::COURSE !== $post->post_type ) {
+			return $this->not_found();
+		}
+		if ( ! current_user_can( 'upload_files' ) ) {
+			return $this->forbidden();
+		}
+
+		$thumbnail = \ShapeLMS\Frontend\VideoEmbed::thumbnail_url( (string) $request->get_param( 'url' ) );
+		if ( ! $thumbnail ) {
+			return new \WP_Error( 'shapelms_no_thumbnail', __( 'This video has no thumbnail to import.', 'shapelms' ), array( 'status' => 422 ) );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$tmp = download_url( $thumbnail, 20 );
+		if ( is_wp_error( $tmp ) ) {
+			return new \WP_Error( 'shapelms_no_thumbnail', __( 'The video host did not send the thumbnail. Try again later.', 'shapelms' ), array( 'status' => 502 ) );
+		}
+
+		// Some hosts serve thumbnails without a file extension, so name the file from its real type.
+		$types = array(
+			'image/jpeg' => 'jpg',
+			'image/png'  => 'png',
+			'image/webp' => 'webp',
+			'image/gif'  => 'gif',
+		);
+		$mime  = (string) wp_get_image_mime( $tmp );
+		if ( ! isset( $types[ $mime ] ) ) {
+			wp_delete_file( $tmp );
+			return new \WP_Error( 'shapelms_no_thumbnail', __( 'The video thumbnail is not an image.', 'shapelms' ), array( 'status' => 422 ) );
+		}
+
+		// Drafts have no slug yet, so fall back to the title.
+		$base = $post->post_name ? $post->post_name : sanitize_title( $post->post_title );
+		$file = array(
+			'name'     => sanitize_file_name( ( $base ? $base : 'course-' . $id ) . '-video.' . $types[ $mime ] ),
+			'tmp_name' => $tmp,
+		);
+
+		/* translators: %s: course title */
+		$attachment_id = media_handle_sideload( $file, $id, sprintf( __( '%s video thumbnail', 'shapelms' ), get_the_title( $post ) ) );
+		if ( is_wp_error( $attachment_id ) ) {
+			wp_delete_file( $tmp );
+			return $this->error( $attachment_id );
+		}
+
+		return (array) self::media_item( (int) $attachment_id );
 	}
 
 	/**
@@ -612,15 +690,14 @@ class CoursesController extends RestController {
 		}
 
 		$data['meta']         = $meta;
+		$data['image_meta']   = self::media_item( (int) get_post_thumbnail_id( $post ) );
+		$data['poster_meta']  = self::media_item( absint( $meta['intro_poster'] ?? 0 ) );
 		$data['category_ids'] = wp_get_object_terms( $id, Taxonomies::CATEGORY, array( 'fields' => 'ids' ) );
 		$data['tag_names']    = wp_get_object_terms( $id, Taxonomies::TAG, array( 'fields' => 'names' ) );
 		$data['curriculum']   = Curriculum::tree( $id, true );
 		$data['can_publish']  = current_user_can( Capabilities::MANAGE ) || (bool) shapelms_get_setting( 'instructor', 'can_publish', false );
 		$data['preview_url']  = get_preview_post_link( $post );
 		$data['password']     = $post->post_password;
-		$data['schedule']     = 'future' === $post->post_status ? mysql2date( 'Y-m-d\TH:i', $post->post_date, false ) : '';
-		$data['site_now']     = current_datetime()->format( 'Y-m-d\TH:i' );
-		$data['timezone']     = preg_replace( '/^([+-])/', 'UTC$1', wp_timezone_string() );
 
 		$data['can_manage_instructors'] = $this->can_manage_instructors( $post );
 		$data['can_change_status']      = true;

@@ -1,11 +1,12 @@
 /**
  * Shared UI components for the admin app and builder.
  */
-import { Button, Spinner, Notice, SearchControl, SelectControl } from '@wordpress/components';
+import { Button, Spinner, Notice, SearchControl } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { Icon, arrowUp, arrowDown, chevronUpDown } from '@wordpress/icons';
 import { config } from './config';
+import Select from './Select';
 
 export function PageHeader( { title, description, actions } ) {
 	return (
@@ -129,12 +130,10 @@ export function Pagination( { page, pages, total, onChange, perPage, onPerPageCh
 					{ /* translators: 1: first item number, 2: last item number, 3: total items */ sprintf( __( 'Showing %1$d–%2$d of %3$d', 'shapelms' ), from, to, total ) }
 				</span>
 				{ canResize && (
-					<label className="shapelms-per-page">
-						{ __( 'Rows per page', 'shapelms' ) }
-						<select value={ size } onChange={ ( e ) => onPerPageChange( parseInt( e.target.value, 10 ) ) }>
-							{ sizes.map( ( n ) => <option key={ n } value={ n }>{ n }</option> ) }
-						</select>
-					</label>
+					<div className="shapelms-per-page">
+						<span aria-hidden="true">{ __( 'Rows per page', 'shapelms' ) }</span>
+						<Select size="compact" aria-label={ __( 'Rows per page', 'shapelms' ) } value={ size } options={ sizes.map( ( n ) => ( { value: n, label: String( n ) } ) ) } onChange={ ( v ) => onPerPageChange( parseInt( v, 10 ) ) } />
+					</div>
 				) }
 			</div>
 			{ paged && <div className="shapelms-pages">
@@ -170,7 +169,7 @@ export function Toolbar( { search, onSearch, filters = [], actions, children } )
 			{ actions && <div className="shapelms-toolbar__start">{ actions }</div> }
 			<div className="shapelms-toolbar__end">
 				{ filters.map( ( filter ) => (
-					<SelectControl key={ filter.key } className="shapelms-toolbar__filter" value={ filter.value } options={ filter.options } onChange={ filter.onChange } __nextHasNoMarginBottom />
+					<Select key={ filter.key } className="shapelms-toolbar__filter" value={ filter.value } options={ filter.options } onChange={ filter.onChange } __nextHasNoMarginBottom />
 				) ) }
 				{ children }
 				{ onSearch && (
@@ -188,7 +187,7 @@ export function BulkActions( { options, onApply, count, busy } ) {
 	const [ action, setAction ] = useState( '' );
 	return (
 		<div className="shapelms-bulk">
-			<SelectControl
+			<Select
 				className="shapelms-bulk__select"
 				aria-label={ __( 'Bulk action', 'shapelms' ) }
 				value={ action }

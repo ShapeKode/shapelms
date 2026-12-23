@@ -129,6 +129,29 @@ class CouponsController extends RestController {
 		);
 
 		$this->route(
+			'/bulk',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'bulk' ),
+				'permission_callback' => array( $this, 'allow_manager' ),
+				'args'                => array(
+					'action' => array(
+						'type'     => 'string',
+						'required' => true,
+						'enum'     => array( 'activate', 'deactivate', 'duplicate', 'delete' ),
+					),
+					'ids'    => array(
+						'type'     => 'array',
+						'required' => true,
+						'items'    => array( 'type' => 'integer' ),
+						'minItems' => 1,
+						'maxItems' => 100,
+					),
+				),
+			)
+		);
+
+		$this->route(
 			'/(?P<id>\d+)',
 			array(
 				array(
@@ -275,5 +298,100 @@ class CouponsController extends RestController {
 		$this->coupons->delete( $id );
 
 		return array( 'deleted' => true );
+	}
+
+	/**
+	 * Bulk activate, deactivate, duplicate or delete. Ids that no longer exist are skipped,
+	 * and orders keep the code and discount they were placed with.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{done: int, skipped: int}
+	 */
+	public function bulk( WP_REST_Request $request ) {
+		$ids    = array_values( array_unique( array_filter( array_map( 'absint', (array) $request->get_param( 'ids' ) ) ) ) );
+		$action = (string) $request->get_param( 'action' );
+		$done   = 0;
+
+		foreach ( $ids as $id ) {
+			$coupon = $this->coupons->find( $id );
+
+			if ( ! $coupon ) {
+				continue;
+			}
+
+			switch ( $action ) {
+				case 'activate':
+				case 'deactivate':
+					if ( $this->coupons->update( $id, array( 'status' => 'activate' === $action ? 'active' : 'inactive' ) ) ) {
+						++$done;
+					}
+					break;
+
+				case 'duplicate':
+					if ( $this->duplicate( $coupon ) ) {
+						++$done;
+					}
+					break;
+
+				case 'delete':
+					if ( $this->coupons->delete( $id ) ) {
+						++$done;
+					}
+					break;
+			}
+		}
+
+		return array(
+			'done'    => $done,
+			'skipped' => count( $ids ) - $done,
+		);
+	}
+
+	/**
+	 * Copies a coupon under a free "-COPY" code. The copy starts inactive so it never goes
+	 * live by accident, and its usage starts at zero because uses are counted per code.
+	 *
+	 * @param object $coupon Coupon row.
+	 * @return int New coupon id, 0 on failure.
+	 */
+	private function duplicate( $coupon ) {
+		$code = $this->free_copy_code( (string) $coupon->code );
+
+		if ( '' === $code ) {
+			return 0;
+		}
+
+		$data = (array) $coupon;
+		unset( $data['id'] );
+
+		return $this->coupons->insert(
+			array_merge(
+				$data,
+				array(
+					'code'       => $code,
+					'status'     => 'inactive',
+					'created_at' => shapelms_now(),
+				)
+			)
+		);
+	}
+
+	/**
+	 * First unused code of the form CODE-COPY, CODE-COPY2, CODE-COPY3… within 50 characters.
+	 *
+	 * @param string $code Original code.
+	 * @return string Empty when no free code was found.
+	 */
+	private function free_copy_code( $code ) {
+		for ( $n = 1; $n <= 100; $n++ ) {
+			$suffix    = '-COPY' . ( $n > 1 ? $n : '' );
+			$candidate = CouponService::normalize_code( substr( $code, 0, 50 - strlen( $suffix ) ) . $suffix );
+
+			if ( ! $this->coupons->find_by_code( $candidate ) ) {
+				return $candidate;
+			}
+		}
+
+		return '';
 	}
 }

@@ -5,7 +5,7 @@
  * @var array $args { user }
  *
  * @package ShapeLMS
- * @version 1.0.2
+ * @version 1.0.3
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -67,10 +67,17 @@ $shapelms_recent     = array_slice( $shapelms_active, 0, 3 );
 
 <?php
 if ( shapelms()->get( \ShapeLMS\Core\Modules\ModuleRegistry::class )->is_active( 'announcements' ) ) {
-	$shapelms_announcements = \ShapeLMS\Modules\Announcements\Module::for_user( 0, $shapelms_user_id );
+	$shapelms_announcements = \ShapeLMS\Modules\Announcements\Module::query( $shapelms_user_id, array( 'per_page' => 3 ) )['items'];
 	if ( $shapelms_announcements ) {
 		echo '<h3>' . esc_html__( 'Latest announcements', 'shapelms' ) . '</h3>';
-		shapelms_get_template( 'parts/announcements.php', array( 'items' => array_slice( $shapelms_announcements, 0, 3 ) ) );
+		shapelms_get_template(
+			'parts/announcements.php',
+			array(
+				'items'       => $shapelms_announcements,
+				'title'       => '',
+				'show_course' => true,
+			)
+		);
 	}
 }
 ?>

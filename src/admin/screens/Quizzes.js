@@ -20,27 +20,108 @@ const RESULTS = [
 ];
 import { success, error as notifyError } from '../notices';
 
-function AttemptModal( { id, onClose } ) {
+/**
+ * Plain-text form of a stored answer or correct answer, with option ids
+ * turned into their labels (same rules as templates/dashboard/parts/attempt-details.php).
+ *
+ * @param {Object} question Review item from QuizService::result().
+ * @param {*}      value    Answer or correct answer.
+ * @return {string} Text.
+ */
+function answerText( question, value ) {
+	if ( value === null || value === undefined || value === '' || ( Array.isArray( value ) && ! value.length ) ) {
+		return __( '(no answer)', 'shapelms' );
+	}
+
+	const labels = {};
+	const data = question.data || {};
+	[ ...( data.options || [] ), ...( data.prompts || [] ) ].forEach( ( option ) => {
+		if ( option && option.id !== undefined ) {
+			labels[ String( option.id ) ] = String( option.text || '' );
+		}
+	} );
+
+	const label = ( id, index ) => {
+		const key = typeof id === 'object' ? '' : String( id );
+		if ( Object.prototype.hasOwnProperty.call( labels, key ) ) {
+			/* translators: %d: image number */
+			return labels[ key ] !== '' ? labels[ key ] : sprintf( __( 'Image %d', 'shapelms' ), index + 1 );
+		}
+		return key;
+	};
+
+	if ( Array.isArray( value ) ) {
+		return value.map( ( item, i ) => label( item, i ) ).join( question.type === 'fill_blank' ? ' | ' : ', ' );
+	}
+
+	if ( typeof value === 'object' ) {
+		// Matching: prompt id => chosen text.
+		return Object.keys( value ).map( ( prompt, i ) => `${ label( prompt, i ) } → ${ typeof value[ prompt ] === 'object' ? '' : String( value[ prompt ] ) }` ).join( '; ' );
+	}
+
+	return label( value, 0 );
+}
+
+const hasCorrect = ( q ) => q.correct !== undefined && q.correct !== null && q.correct !== '' && ! ( Array.isArray( q.correct ) && ! q.correct.length );
+
+// A written answer (essay, or any long or multi-line text): shown as its own block so line breaks survive.
+// One-line short answers stay inline with the correct answer.
+const isTextAnswer = ( q ) => typeof q.answer === 'string'
+	&& ! ( q.data && ( q.data.options || q.data.prompts ) )
+	&& ( q.is_correct === null || q.answer.includes( '\n' ) || q.answer.length > 80 );
+
+function AttemptModal( { row, onClose } ) {
+	const id = row.id;
 	const [ data, setData ] = useState( null );
 	useEffect( () => {
 		get( `quizzes/attempts/${ id }` ).then( setData ).catch( ( e ) => notifyError( errorMessage( e ) ) );
 	}, [ id ] );
 
+	const pendingAttempt = data && data.status === 'pending_review';
+
 	return (
 		<Modal title={ __( 'Attempt review', 'shapelms' ) } onRequestClose={ onClose } size="large">
+			<div className="shapelms-attempt-head">
+				<div>
+					<strong>{ row.user_name || __( 'Deleted user', 'shapelms' ) }</strong>
+					{ row.user_email && <span className="shapelms-muted"> · { row.user_email }</span> }
+				</div>
+				<div className="shapelms-muted">
+					{ sprintf( /* translators: 1: quiz, 2: course, 3: attempt number */ __( '%1$s · %2$s · Attempt %3$d', 'shapelms' ), row.quiz_title, row.course_title, row.attempt_number ) }
+				</div>
+				<div className="shapelms-muted">
+					{ formatDate( row.finished_at ) }
+					{ row.duration && ` · ${ sprintf( /* translators: %s: time taken */ __( 'took %s', 'shapelms' ), row.duration ) }` }
+					{ data && data.settings && ` · ${ sprintf( /* translators: %d: pass mark percent */ __( 'pass mark %d%%', 'shapelms' ), data.settings.pass_mark ) }` }
+				</div>
+			</div>
 			{ ! data && <Loading /> }
 			{ data && (
 				<>
-					<p>
-						{ data.status === 'pending_review' ? <Badge tone="info">{ __( 'Waiting for review', 'shapelms' ) }</Badge> : <Badge tone={ data.passed ? 'success' : 'danger' }>{ data.passed ? __( 'Passed', 'shapelms' ) : __( 'Failed', 'shapelms' ) }</Badge> }{ ' ' }
+					<p className="shapelms-attempt-score">
+						{ pendingAttempt ? <Badge tone="info">{ __( 'Waiting for review', 'shapelms' ) }</Badge> : <Badge tone={ data.passed ? 'success' : 'danger' }>{ data.passed ? __( 'Passed', 'shapelms' ) : __( 'Failed', 'shapelms' ) }</Badge> }{ ' ' }
 						<strong>{ sprintf( /* translators: %d: percent */ __( '%d%%', 'shapelms' ), data.percentage ) }</strong> · { sprintf( /* translators: 1: score, 2: maximum score */ _n( '%1$s / %2$s point', '%1$s / %2$s points', data.max_score, 'shapelms' ), data.score, data.max_score ) }
+						{ pendingAttempt && <span className="shapelms-muted"> · { __( 'so far, not final until every question is graded', 'shapelms' ) }</span> }
+						{ data.review_url && <Button className="shapelms-attempt-score__grade" variant="primary" size="compact" href={ data.review_url }>{ __( 'Grade this attempt', 'shapelms' ) }</Button> }
 					</p>
-					{ ( data.questions || [] ).map( ( q, i ) => (
-						<div key={ q.id } className={ `shapelms-review-q is-${ q.is_correct ? 'correct' : 'incorrect' }` }>
-							<strong>{ i + 1 }. { q.title }</strong>
-							<div className="shapelms-muted">{ __( 'Answer:', 'shapelms' ) } { JSON.stringify( q.answer ) } · { __( 'Correct:', 'shapelms' ) } { JSON.stringify( q.correct ) } · { q.points }/{ q.max_points }</div>
-						</div>
-					) ) }
+					{ ( data.questions || [] ).map( ( q, i ) => {
+						const pending = q.is_correct === null;
+						const text = isTextAnswer( q );
+						return (
+							<div key={ q.id } className={ `shapelms-review-q is-${ pending ? 'pending' : ( q.is_correct ? 'correct' : 'incorrect' ) }` }>
+								<strong>{ i + 1 }. { q.title }</strong>
+								{ text && <div className="shapelms-review-q__text">{ q.answer }</div> }
+								<div className="shapelms-muted">
+									{ [
+										! text && <span key="a">{ __( 'Answer:', 'shapelms' ) } { answerText( q, q.answer ) }</span>,
+										hasCorrect( q ) && <span key="c">{ __( 'Correct:', 'shapelms' ) } { answerText( q, q.correct ) }</span>,
+										<span key="p">{ pending ? `– / ${ q.max_points }` : `${ q.points } / ${ q.max_points }` }</span>,
+									].filter( Boolean ).reduce( ( list, part ) => ( list.length ? [ ...list, ' · ', part ] : [ part ] ), [] ) }
+									{ pending && <> <Badge tone="info">{ __( 'Waiting for review', 'shapelms' ) }</Badge></> }
+								</div>
+							</div>
+						);
+					} ) }
 				</>
 			) }
 		</Modal>
@@ -111,10 +192,10 @@ export default function Quizzes() {
 		{ key: 'user_name', label: __( 'Student', 'shapelms' ), render: ( row ) => <><strong>{ row.user_name }</strong><div className="shapelms-muted">{ row.user_email }</div></> },
 		{ key: 'quiz_title', label: __( 'Quiz', 'shapelms' ) },
 		{ key: 'attempt_number', label: '#' },
-		{ key: 'percentage', label: __( 'Score', 'shapelms' ), render: ( row ) => `${ row.percentage }%` },
+		{ key: 'percentage', label: __( 'Score', 'shapelms' ), render: ( row ) => ( row.status === 'pending_review' ? '–' : `${ row.percentage }%` ) },
 		{ key: 'passed', label: __( 'Result', 'shapelms' ), render: ( row ) => ( row.status === 'pending_review' ? <Badge tone="info">{ __( 'Waiting for review', 'shapelms' ) }</Badge> : <Badge tone={ row.passed ? 'success' : 'danger' }>{ row.passed ? __( 'Passed', 'shapelms' ) : __( 'Failed', 'shapelms' ) }</Badge> ) },
 		{ key: 'finished_at', label: __( 'Date', 'shapelms' ), render: ( row ) => formatDate( row.finished_at ) },
-		{ key: 'actions', label: '', className: 'is-actions', render: ( row ) => <><Button size="compact" variant="secondary" onClick={ () => setViewing( row.id ) }>{ __( 'Review', 'shapelms' ) }</Button><Button size="compact" variant="tertiary" isDestructive onClick={ () => remove( row ) }>{ __( 'Delete', 'shapelms' ) }</Button></> },
+		{ key: 'actions', label: '', className: 'is-actions', render: ( row ) => <><Button size="compact" variant="secondary" onClick={ () => setViewing( row ) }>{ __( 'Review', 'shapelms' ) }</Button><Button size="compact" variant="tertiary" isDestructive onClick={ () => remove( row ) }>{ __( 'Delete', 'shapelms' ) }</Button></> },
 	];
 
 	return (
@@ -150,7 +231,7 @@ export default function Quizzes() {
 				/>
 				<Pagination page={ listState.query.page } pages={ listState.pages } total={ listState.total } onChange={ listState.setPage } />
 			</Card>
-			{ viewing && <AttemptModal id={ viewing } onClose={ () => setViewing( null ) } /> }
+			{ viewing && <AttemptModal row={ viewing } onClose={ () => setViewing( null ) } /> }
 		</>
 	);
 }

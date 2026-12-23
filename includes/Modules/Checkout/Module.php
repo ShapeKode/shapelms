@@ -438,6 +438,17 @@ class Module extends AbstractModule {
 	}
 
 	/**
+	 * Number of courses in the current student's cart.
+	 *
+	 * @return int
+	 */
+	public static function cart_count() {
+		$user_id = get_current_user_id();
+
+		return $user_id && self::cart_enabled() ? count( shapelms()->get( CartService::class )->course_ids( $user_id ) ) : 0;
+	}
+
+	/**
 	 * Whether students of this engine buy through the cart.
 	 *
 	 * @return bool
@@ -717,19 +728,26 @@ class Module extends AbstractModule {
 			return $added;
 		}
 
-		return array( 'label' => __( 'View cart', 'shapelms' ) );
+		return array(
+			'label' => __( 'View cart', 'shapelms' ),
+			'url'   => Pages::get_url( 'cart' ),
+			'count' => self::cart_count(),
+		);
 	}
 
 	/**
 	 * Removes a course from the cart.
 	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return array<string, bool>
+	 * @return array<string, bool|int>
 	 */
 	public function remove_from_cart( WP_REST_Request $request ) {
 		shapelms()->get( CartService::class )->remove( get_current_user_id(), (int) $request->get_param( 'course_id' ) );
 
-		return array( 'removed' => true );
+		return array(
+			'removed' => true,
+			'count'   => self::cart_count(),
+		);
 	}
 
 	/**
