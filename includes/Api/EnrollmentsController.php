@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use ShapeLMS\Services\EnrollmentService;
+use ShapeLMS\Services\ProgressService;
 use WP_REST_Request;
 use WP_REST_Server;
 
@@ -105,6 +106,18 @@ class EnrollmentsController extends RestController {
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'retake' ),
+				'permission_callback' => array( $this, 'allow_logged_in' ),
+				'args'                => array(
+					'course_id' => $this->id_arg(),
+				),
+			)
+		);
+
+		$this->route(
+			'/(?P<course_id>\d+)/complete',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'complete' ),
 				'permission_callback' => array( $this, 'allow_logged_in' ),
 				'args'                => array(
 					'course_id' => $this->id_arg(),
@@ -218,5 +231,17 @@ class EnrollmentsController extends RestController {
 		$done = $this->enrollment->retake( get_current_user_id(), (int) $request->get_param( 'course_id' ) );
 
 		return is_wp_error( $done ) ? $done : array( 'retaken' => true );
+	}
+
+	/**
+	 * Marks a course complete for the current user (Complete course button).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array{completed: bool}|\WP_Error
+	 */
+	public function complete( WP_REST_Request $request ) {
+		$done = shapelms()->get( ProgressService::class )->complete_course( get_current_user_id(), (int) $request->get_param( 'course_id' ) );
+
+		return is_wp_error( $done ) ? $done : array( 'completed' => true );
 	}
 }

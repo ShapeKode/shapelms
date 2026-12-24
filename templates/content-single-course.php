@@ -4,11 +4,12 @@
  * from single-course.php; block themes from the Course Page Content block.
  *
  * Every section is hooked, so most changes need no copy of this file:
+ * - shapelms_before_single_course:  breadcrumbs 10
  * - shapelms_single_course_hero:    categories 5, title 10, excerpt 15, facts 20, instructor chips 25
  * - shapelms_single_course_content: outcomes 10, curriculum 20, requirements 30, description 40,
- *                                   audience 50, instructors 60
+ *                                   tags 45, audience 50, instructors 60
  * - shapelms_single_course_after:   announcements 10, reviews 20
- * - shapelms_single_course_sidebar: enroll box 10
+ * - shapelms_single_course_sidebar: enroll box 10, share 20
  *
  * Override: theme/shapelms/content-single-course.php
  *

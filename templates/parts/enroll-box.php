@@ -5,7 +5,7 @@
  * @var array $args { course }
  *
  * @package ShapeLMS
- * @version 1.0.3
+ * @version 1.0.4
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -26,6 +26,8 @@ $shapelms_full    = shapelms()->get( \ShapeLMS\Services\CourseService::class )->
 $shapelms_pricing = $shapelms_course['pricing'];
 $shapelms_resume  = $shapelms_access ? shapelms()->get( \ShapeLMS\Services\ProgressService::class )->resume_item( $shapelms_user_id, $shapelms_id ) : 0;
 $shapelms_summary = $shapelms_access ? shapelms()->get( \ShapeLMS\Services\ProgressService::class )->summary( $shapelms_user_id, $shapelms_id ) : null;
+$shapelms_row     = $shapelms_access ? $shapelms_enroll->get( $shapelms_user_id, $shapelms_id ) : null;
+$shapelms_is_done = $shapelms_summary && ( $shapelms_summary['completed'] || ( $shapelms_row && 'completed' === $shapelms_row->status ) );
 $shapelms_missing = ( $shapelms_user_id && ! $shapelms_access ) ? $shapelms_enroll->missing_prerequisites( $shapelms_user_id, $shapelms_id ) : array();
 $shapelms_read    = $shapelms_access ? 0 : \ShapeLMS\Services\CourseService::first_public_item( $shapelms_id );
 
@@ -77,7 +79,7 @@ $shapelms_buy_label = (string) apply_filters( 'shapelms_course_buy_label', __( '
 			<p class="shapelms-muted">
 				<?php echo esc_html( sprintf( /* translators: 1: done, 2: total */ __( '%1$d of %2$d completed', 'shapelms' ), $shapelms_summary['done'], $shapelms_summary['total'] ) ); ?>
 			</p>
-			<?php if ( $shapelms_summary['completed'] ) : ?>
+			<?php if ( $shapelms_is_done ) : ?>
 				<p class="shapelms-notice shapelms-notice--success"><?php esc_html_e( 'You have completed this course.', 'shapelms' ); ?></p>
 				<?php if ( $shapelms_enroll->can_retake( $shapelms_user_id, $shapelms_id ) ) : ?>
 					<button type="button" class="shapelms-btn shapelms-btn--secondary shapelms-btn--block" data-shapelms-action="<?php echo esc_attr( 'enrollments/' . $shapelms_id . '/retake' ); ?>" data-reload="1" data-confirm="<?php esc_attr_e( 'Start this course over? Your lesson progress and quiz results reset.', 'shapelms' ); ?>"><?php esc_html_e( 'Retake this course', 'shapelms' ); ?></button>
@@ -87,6 +89,9 @@ $shapelms_buy_label = (string) apply_filters( 'shapelms_course_buy_label', __( '
 				<a class="shapelms-btn shapelms-btn--primary shapelms-btn--block" href="<?php echo esc_url( (string) get_permalink( $shapelms_resume ) ); ?>">
 					<?php echo $shapelms_summary['done'] > 0 ? esc_html__( 'Continue learning', 'shapelms' ) : esc_html__( 'Start learning', 'shapelms' ); ?>
 				</a>
+			<?php endif; ?>
+			<?php if ( ! $shapelms_is_done && shapelms()->get( \ShapeLMS\Services\ProgressService::class )->can_complete_course( $shapelms_user_id, $shapelms_id ) ) : ?>
+				<button type="button" class="shapelms-btn shapelms-btn--secondary shapelms-btn--block shapelms-enroll-box__complete" data-shapelms-action="<?php echo esc_attr( 'enrollments/' . $shapelms_id . '/complete' ); ?>" data-reload="1" data-confirm="<?php esc_attr_e( 'Mark this course as complete? Lessons and quizzes you have not finished stay open.', 'shapelms' ); ?>"><?php esc_html_e( 'Complete course', 'shapelms' ); ?></button>
 			<?php endif; ?>
 		<?php else : ?>
 			<div class="shapelms-enroll-box__price">

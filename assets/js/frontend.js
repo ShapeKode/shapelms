@@ -1159,6 +1159,110 @@
 	/* ------------------------------------------------------------------ */
 
 	/* ------------------------------------------------------------------ */
+	/* Copy link (share box): [data-shapelms-copy="<url>"]                 */
+	/* ------------------------------------------------------------------ */
+
+	function initCopyLink() {
+		document.addEventListener( 'click', function ( e ) {
+			var button = e.target.closest ? e.target.closest( '[data-shapelms-copy]' ) : null;
+			if ( ! button ) {
+				return;
+			}
+			e.preventDefault();
+
+			var url = button.getAttribute( 'data-shapelms-copy' );
+			var label = button.querySelector( '.shapelms-share__label' ) || button;
+			var original = label.getAttribute( 'data-original' ) || label.textContent;
+			label.setAttribute( 'data-original', original );
+
+			var done = function () {
+				label.textContent = button.getAttribute( 'data-copied-text' ) || original;
+				button.classList.add( 'is-copied' );
+				window.setTimeout( function () {
+					label.textContent = original;
+					button.classList.remove( 'is-copied' );
+				}, 2000 );
+			};
+
+			if ( navigator.clipboard && window.isSecureContext ) {
+				navigator.clipboard.writeText( url ).then( done, function () {
+					window.prompt( original, url );
+				} );
+				return;
+			}
+
+			// Plain http or an old browser: copy from a hidden field.
+			var field = document.createElement( 'textarea' );
+			field.value = url;
+			field.setAttribute( 'readonly', '' );
+			field.style.position = 'fixed';
+			field.style.opacity = '0';
+			document.body.appendChild( field );
+			field.select();
+			var copied = false;
+			try {
+				copied = document.execCommand( 'copy' );
+			} catch ( err ) {
+				copied = false;
+			}
+			field.remove();
+			if ( copied ) {
+				done();
+			} else {
+				window.prompt( original, url );
+			}
+		} );
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Show more: [data-shapelms-show-more] folds a long block             */
+	/* ------------------------------------------------------------------ */
+
+	function initShowMore() {
+		document.querySelectorAll( '[data-shapelms-show-more]' ).forEach( function ( wrap ) {
+			var body = wrap.querySelector( '[data-shapelms-show-more-body]' );
+			var toggle = wrap.querySelector( '.shapelms-show-more__toggle' );
+			if ( ! body || ! toggle ) {
+				return;
+			}
+
+			var limit = parseInt( wrap.getAttribute( 'data-height' ) || '320', 10 );
+			// Images still loading make the text look short, so measure again once the page loads.
+			if ( ! foldShowMore( wrap, body, toggle, limit ) && document.readyState !== 'complete' ) {
+				window.addEventListener( 'load', function () {
+					foldShowMore( wrap, body, toggle, limit );
+				}, { once: true } );
+			}
+		} );
+	}
+
+	function foldShowMore( wrap, body, toggle, limit ) {
+		// Fold only when the hidden part is worth a click (more than a third of the limit).
+		if ( wrap.classList.contains( 'is-ready' ) || body.scrollHeight <= limit * 1.35 ) {
+			return false;
+		}
+
+		var moreText = toggle.textContent;
+		var lessText = toggle.getAttribute( 'data-show-less-text' ) || moreText;
+
+		wrap.classList.add( 'is-ready', 'is-folded' );
+		body.style.maxHeight = limit + 'px';
+		toggle.hidden = false;
+
+		toggle.addEventListener( 'click', function () {
+			var folded = wrap.classList.toggle( 'is-folded' );
+			body.style.maxHeight = folded ? limit + 'px' : 'none';
+			toggle.textContent = folded ? moreText : lessText;
+			toggle.setAttribute( 'aria-expanded', folded ? 'false' : 'true' );
+			if ( folded && wrap.getBoundingClientRect().top < 0 ) {
+				wrap.scrollIntoView( { block: 'start' } );
+			}
+		} );
+
+		return true;
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* Video preview modal: [data-shapelms-video="<template id>"]          */
 	/* ------------------------------------------------------------------ */
 
@@ -1779,6 +1883,8 @@
 		initProfile();
 		initPasswordToggle();
 		initActions();
+		initCopyLink();
+		initShowMore();
 		initMenus();
 		initTableSearch();
 		initBulk();

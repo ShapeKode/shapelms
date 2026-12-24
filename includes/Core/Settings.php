@@ -189,6 +189,39 @@ class Settings {
 						'default'     => false,
 						'description' => __( 'Students who completed a course can start it over. Their lessons and quizzes reset; earlier quiz attempts stay visible to instructors but no longer count.', 'shapelms' ),
 					),
+					'manual_completion'           => array(
+						'label'       => __( 'Let students mark a course complete', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => false,
+						'description' => __( 'Adds a Complete course button to the course page, so enrolled students can finish a course before every lesson and quiz is done. Off: a course completes by itself when everything is done.', 'shapelms' ),
+					),
+					'course_breadcrumbs'          => array(
+						'label'   => __( 'Show breadcrumbs on course pages', 'shapelms' ),
+						'type'    => 'checkbox',
+						'default' => true,
+					),
+					'course_share'                => array(
+						'label'   => __( 'Show share buttons on course pages', 'shapelms' ),
+						'type'    => 'checkbox',
+						'default' => true,
+					),
+					'course_tags'                 => array(
+						'label'   => __( 'Show tags on course pages', 'shapelms' ),
+						'type'    => 'checkbox',
+						'default' => true,
+					),
+					'description_show_more'       => array(
+						'label'       => __( 'Fold long course descriptions', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => true,
+						'description' => __( 'A long description shows its first part with a Show more button.', 'shapelms' ),
+					),
+					'open_graph'                  => array(
+						'label'       => __( 'Add social sharing tags to course pages', 'shapelms' ),
+						'type'        => 'checkbox',
+						'default'     => true,
+						'description' => __( 'Open Graph and X (Twitter) tags give shared course links a title, description and image. Skipped when an SEO plugin already adds them.', 'shapelms' ),
+					),
 					'sequential_learning'         => array(
 						'label'       => __( 'Sequential learning', 'shapelms' ),
 						'type'        => 'checkbox',

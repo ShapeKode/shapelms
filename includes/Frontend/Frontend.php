@@ -72,6 +72,7 @@ class Frontend {
 		add_action( 'template_redirect', array( $this, 'continue_after_login' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_filter( 'body_class', array( $this, 'body_class' ) );
+		add_action( 'wp_head', array( OpenGraph::class, 'print_tags' ), 5 );
 		add_action( 'pre_get_posts', array( $this, 'archive_query' ) );
 		add_filter( 'archive_template_hierarchy', array( $this, 'archive_hierarchy' ) );
 		add_action( 'pre_get_posts', array( $this, 'block_item_listings' ) );

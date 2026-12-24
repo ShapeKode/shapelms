@@ -368,6 +368,66 @@ class ProgressService {
 	}
 
 	/**
+	 * Whether a student may mark a course complete by hand: the setting is on and the student
+	 * has an active (not yet completed) enrollment with access.
+	 *
+	 * @param int $user_id   User id.
+	 * @param int $course_id Course id.
+	 * @return bool
+	 */
+	public function can_complete_course( $user_id, $course_id ) {
+		if ( ! $user_id || ! (bool) shapelms_get_setting( 'course', 'manual_completion', false ) ) {
+			return false;
+		}
+
+		$enrollment = $this->enrollments->get( $user_id, $course_id );
+
+		if ( ! $enrollment || 'active' !== $enrollment->status || ! $this->enrollment_service->can_access( $user_id, $course_id ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether a student may mark a course complete by hand.
+		 *
+		 * @param bool $allowed   Whether the Complete course button works.
+		 * @param int  $user_id   User id.
+		 * @param int  $course_id Course id.
+		 */
+		return (bool) apply_filters( 'shapelms_can_complete_course', true, (int) $user_id, (int) $course_id );
+	}
+
+	/**
+	 * Marks a course complete by hand (Complete course button). Lessons and quizzes left open
+	 * stay as they are; the course counts as completed for certificates and reports.
+	 *
+	 * @param int $user_id   User id.
+	 * @param int $course_id Course id.
+	 * @return true|\WP_Error
+	 */
+	public function complete_course( $user_id, $course_id ) {
+		if ( ! $this->can_complete_course( $user_id, $course_id ) ) {
+			return new \WP_Error( 'shapelms_complete_not_allowed', __( 'This course cannot be marked complete.', 'shapelms' ), array( 'status' => 403 ) );
+		}
+
+		$enrollment = $this->enrollments->get( $user_id, $course_id );
+		$summary    = $this->summary( $user_id, $course_id );
+
+		$this->enrollments->update(
+			(int) $enrollment->id,
+			array(
+				'status'           => 'completed',
+				'progress'         => (int) $summary['percent'],
+				'completed_at'     => shapelms_now(),
+				'last_activity_at' => shapelms_now(),
+			)
+		);
+
+		Events::fire( Events::COURSE_COMPLETED, $user_id, array( 'course_id' => (int) $course_id ) );
+
+		return true;
+	}
+
+	/**
 	 * Progress summary for a user in a course.
 	 *
 	 * @param int $user_id   User id.

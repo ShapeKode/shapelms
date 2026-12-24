@@ -16,6 +16,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /*
+ * Single course: above the hero.
+ */
+add_action( 'shapelms_before_single_course', 'shapelms_single_course_breadcrumbs', 10, 2 );
+
+/*
  * Single course: hero (inside the page header).
  */
 add_action( 'shapelms_single_course_hero', 'shapelms_single_course_categories', 5, 2 );
@@ -31,6 +36,7 @@ add_action( 'shapelms_single_course_content', 'shapelms_single_course_outcomes',
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_curriculum', 20, 2 );
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_requirements', 30, 2 );
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_description', 40, 2 );
+add_action( 'shapelms_single_course_content', 'shapelms_single_course_tags', 45, 2 );
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_audience', 50, 2 );
 add_action( 'shapelms_single_course_content', 'shapelms_single_course_instructors', 60, 2 );
 
@@ -38,6 +44,7 @@ add_action( 'shapelms_single_course_content', 'shapelms_single_course_instructor
  * Single course: sidebar.
  */
 add_action( 'shapelms_single_course_sidebar', 'shapelms_single_course_enroll_box', 10, 2 );
+add_action( 'shapelms_single_course_sidebar', 'shapelms_single_course_share', 20, 2 );
 
 /*
  * Single course: after the main column. The modules hook these only while they are on:
@@ -228,6 +235,51 @@ function shapelms_single_course_instructors( $course_id, $course ) {
  */
 function shapelms_single_course_enroll_box( $course_id, $course ) {
 	shapelms_get_template( 'parts/enroll-box.php', array( 'course' => (array) $course ) );
+}
+
+/**
+ * Breadcrumbs above the course hero: Home, Courses, the first category and the course.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_breadcrumbs( $course_id, $course ) {
+	if ( ! shapelms_get_setting( 'course', 'course_breadcrumbs', true ) ) {
+		return;
+	}
+
+	shapelms_single_course_section( 'breadcrumbs', $course_id, $course );
+}
+
+/**
+ * Course tags below the description.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_tags( $course_id, $course ) {
+	if ( ! shapelms_get_setting( 'course', 'course_tags', true ) ) {
+		return;
+	}
+
+	shapelms_single_course_section( 'tags', $course_id, $course );
+}
+
+/**
+ * Share buttons below the enroll box.
+ *
+ * @param int   $course_id Course id.
+ * @param array $course    Course data.
+ * @return void
+ */
+function shapelms_single_course_share( $course_id, $course ) {
+	if ( ! shapelms_get_setting( 'course', 'course_share', true ) || post_password_required( (int) $course_id ) ) {
+		return;
+	}
+
+	shapelms_single_course_section( 'share', $course_id, $course );
 }
 
 /**
